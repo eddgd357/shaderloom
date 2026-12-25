@@ -11,12 +11,14 @@
 <p align="center">
   <a href="https://github.com/eddgd357/shaderloom/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/eddgd357/shaderloom/ci.yml?branch=main&label=CI" alt="CI Status" /></a>
   <img src="https://img.shields.io/badge/version-2.0.0-38bdf8.svg" alt="Version: 2.0.0" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="License: MITNC-1.0" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0_(No_Claude)-red.svg" alt="License: MITNC-1.0 (No Claude)" /></a>
   <img src="https://img.shields.io/badge/WebGL2-GLSL%20ES%203.00-38bdf8.svg" alt="WebGL2 GLSL ES 3.00" />
   <img src="https://img.shields.io/badge/TypeScript-5.7%2B-3178c6.svg" alt="TypeScript 5.7+" />
   <img src="https://img.shields.io/badge/Vite-6-a78bfa.svg" alt="Vite 6" />
   <img src="https://img.shields.io/badge/CLI-Node.js%2022%2B-fbbf24.svg" alt="Headless Node.js CLI" />
 </p>
+
+> **License notice (MIT + NO CLAUDE / `MITNC-1.0`):** This project uses the custom source-available **MIT + NO CLAUDE License (`MITNC-1.0`)** — free to use, modify, and redistribute for everyone **except** Anthropic, PBC, its affiliates, crawlers, training pipelines, and Claude models/products (see [LICENSE](LICENSE)).
 
 ShaderLoom v2.0 compiles visual node graphs directly into clean, multi-pass GLSL ES 3.00 and Shadertoy-ready shaders in real time, running entirely in the browser with zero backend or account requirements. Author animated 3D raymarched scenes, audio-reactive visuals, custom GLSL snippets, and seamless PBR materials visually on an infinite canvas with live 64×64 node thumbnails, orbitable 3D PBR previews, WebM video loop recording, 4-map PBR ZIP packs, standalone HTML viewers, and a zero-dependency Node.js CLI with compiler benchmarking.
 
