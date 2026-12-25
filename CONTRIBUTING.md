@@ -7,7 +7,7 @@ Thank you for helping improve ShaderLoom! Whether you are adding a procedural no
 **Prerequisites**: Node.js 22+ and pnpm 10+ (11 recommended).
 
 ```bash
-git clone https://github.com/<owner>/shaderloom.git
+git clone https://github.com/eddgd357/shaderloom.git
 cd shaderloom
 pnpm install
 pnpm dev

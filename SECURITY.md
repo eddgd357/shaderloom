@@ -18,7 +18,7 @@ a public GitHub issue.
 Instead, report it privately using one of the following channels:
 
 1. **GitHub Security Advisories** (preferred): open a draft advisory from the
-   repository's **Security** tab (`https://github.com/<owner>/shaderloom/security/advisories/new`).
+   repository's **Security** tab (`https://github.com/eddgd357/shaderloom/security/advisories/new`).
 2. **Maintainer contact**: reach out privately to the project maintainers listed
    on the repository profile if advisories are unavailable.
 

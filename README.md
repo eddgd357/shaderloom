@@ -9,6 +9,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/eddgd357/shaderloom/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/eddgd357/shaderloom/ci.yml?branch=main&label=CI" alt="CI Status" /></a>
   <img src="https://img.shields.io/badge/version-2.0.0-38bdf8.svg" alt="Version: 2.0.0" />
   <img src="https://img.shields.io/badge/license-MIT-34d399.svg" alt="License: MIT" />
   <img src="https://img.shields.io/badge/WebGL2-GLSL%20ES%203.00-38bdf8.svg" alt="WebGL2 GLSL ES 3.00" />
@@ -92,7 +93,7 @@ For a deep dive into compiler passes, type coercion rules, the 3D PBR preview sh
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/<owner>/shaderloom.git
+git clone https://github.com/eddgd357/shaderloom.git
 cd shaderloom
 
 # 2. Install dependencies
