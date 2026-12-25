@@ -33,7 +33,7 @@ function hexToRgb(hex: string): [number, number, number] {
 }
 
 function sampleRamp(stops: ColorRampStop[], pos: number): [number, number, number] {
-  const sorted = [...stops].sort((a, b) => a.position - b.position);
+  const sorted = stops.toSorted((a, b) => a.position - b.position);
   if (sorted.length === 0) return [1, 1, 1];
   if (pos <= sorted[0].position) return [...sorted[0].color];
   if (pos >= sorted[sorted.length - 1].position) return [...sorted[sorted.length - 1].color];
@@ -173,6 +173,8 @@ export const ColorRampEditor: React.FC<ColorRampEditorProps> = ({ stops, onChang
                 key={idx}
                 type="button"
                 data-stop-handle="true"
+                aria-label={`Color stop ${idx + 1} at ${(stop.position * 100).toFixed(0)}%`}
+                aria-pressed={isSelected}
                 onPointerDown={(e) => handleStopPointerDown(e, idx)}
                 onPointerMove={(e) => handleStopPointerMove(e, idx)}
                 onPointerUp={handleStopPointerUp}
@@ -227,18 +229,20 @@ export const ColorRampEditor: React.FC<ColorRampEditorProps> = ({ stops, onChang
               type="button"
               onClick={handleAddMidStop}
               title="Add stop"
+              aria-label="Add color stop"
               className="flex h-6 w-6 items-center justify-center rounded border border-slate-400/15 bg-[#141a25] text-slate-300 transition hover:border-sky-400/40 hover:text-sky-300"
             >
-              <Plus className="h-3 w-3" />
+              <Plus className="h-3 w-3" aria-hidden="true" />
             </button>
             <button
               type="button"
               onClick={handleRemoveStop}
               disabled={safeStops.length <= 2}
               title={safeStops.length <= 2 ? 'At least 2 stops are required' : 'Remove stop'}
+              aria-label="Remove color stop"
               className="flex h-6 w-6 items-center justify-center rounded border border-slate-400/15 bg-[#141a25] text-slate-300 transition hover:border-rose-400/40 hover:text-rose-300 disabled:cursor-not-allowed disabled:opacity-35"
             >
-              <Trash2 className="h-3 w-3" />
+              <Trash2 className="h-3 w-3" aria-hidden="true" />
             </button>
           </div>
         </div>

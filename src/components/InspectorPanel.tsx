@@ -484,6 +484,8 @@ export const InspectorPanel: React.FC = () => {
             </label>
             <button
               type="button"
+              aria-label={param.label}
+              aria-pressed={checked}
               onClick={() => updateNodeParam(nodeId, param.id, !checked)}
               className={`relative h-5 w-9 rounded-full border transition ${
                 checked
@@ -556,8 +558,9 @@ export const InspectorPanel: React.FC = () => {
                   onClick={() => clearImage(nodeId)}
                   className="rounded p-1 text-slate-400 hover:bg-slate-400/15 hover:text-rose-300"
                   title="Remove texture"
+                  aria-label="Remove texture"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               </div>
             ) : (
@@ -613,18 +616,18 @@ export const InspectorPanel: React.FC = () => {
   };
 
   const tabs: Array<{ id: InspectorTab; label: string; icon: React.ReactNode }> = [
-    { id: 'params', label: 'Parameters', icon: <Sliders className="h-3.5 w-3.5" /> },
-    { id: 'code', label: 'GLSL Code', icon: <Code2 className="h-3.5 w-3.5" /> },
+    { id: 'params', label: 'Parameters', icon: <Sliders className="h-3.5 w-3.5" aria-hidden="true" /> },
+    { id: 'code', label: 'GLSL Code', icon: <Code2 className="h-3.5 w-3.5" aria-hidden="true" /> },
     {
       id: 'diagnostics',
       label: 'Diagnostics',
       icon:
         errorCount > 0 ? (
-          <AlertCircle className="h-3.5 w-3.5 text-rose-400" />
+          <AlertCircle className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
         ) : warningCount > 0 ? (
-          <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
+          <AlertTriangle className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
         ) : (
-          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
         ),
     },
   ];
@@ -639,6 +642,7 @@ export const InspectorPanel: React.FC = () => {
             <button
               key={tab.id}
               type="button"
+              aria-pressed={active}
               onClick={() => setInspectorTab(tab.id)}
               className={`relative flex h-full items-center gap-1.5 px-3 text-[11px] font-medium transition ${
                 active ? 'text-slate-100' : 'text-slate-400 hover:text-slate-200'
@@ -695,17 +699,19 @@ export const InspectorPanel: React.FC = () => {
                         type="button"
                         onClick={duplicateSelected}
                         title="Duplicate node (Ctrl+D)"
+                        aria-label="Duplicate node"
                         className="flex h-6 w-6 items-center justify-center rounded-md border border-slate-400/15 bg-[#141a25] text-slate-300 transition hover:border-sky-400/40 hover:text-sky-300"
                       >
-                        <CopyPlus className="h-3.5 w-3.5" />
+                        <CopyPlus className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
                       <button
                         type="button"
                         onClick={deleteSelected}
                         title="Delete node (Delete)"
+                        aria-label="Delete node"
                         className="flex h-6 w-6 items-center justify-center rounded-md border border-slate-400/15 bg-[#141a25] text-slate-300 transition hover:border-rose-400/40 hover:text-rose-300"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
                     </div>
                   </div>
@@ -885,11 +891,16 @@ export const InspectorPanel: React.FC = () => {
         {inspectorTab === 'code' && (
           <div className="flex h-full min-h-0 flex-col">
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-400/12 bg-[#0b0f17] px-3 py-2">
-              <div className="flex items-center rounded-md border border-slate-400/15 bg-[#090c13] p-0.5">
+              <div
+                className="flex items-center rounded-md border border-slate-400/15 bg-[#090c13] p-0.5"
+                role="group"
+                aria-label="GLSL compilation target"
+              >
                 {(['webgl2', 'shadertoy'] as CompileTarget[]).map((target) => (
                   <button
                     key={target}
                     type="button"
+                    aria-pressed={codeTarget === target}
                     onClick={() => {
                       setCodeTarget(target);
                       setSelectedPassIndex('combined');

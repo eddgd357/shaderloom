@@ -108,8 +108,6 @@ export const CanvasEditor: React.FC = () => {
   const setCanvasSize = useStudioStore((s) => s.setCanvasSize);
   const fitView = useStudioStore((s) => s.fitView);
   const openPalette = useStudioStore((s) => s.openPalette);
-  const closePalette = useStudioStore((s) => s.closePalette);
-  const setExportOpen = useStudioStore((s) => s.setExportOpen);
   const setShortcutsOpen = useStudioStore((s) => s.setShortcutsOpen);
   const setGalleryOpen = useStudioStore((s) => s.setGalleryOpen);
   const setNodeThumbnails = useStudioStore((s) => s.setNodeThumbnails);
@@ -374,10 +372,11 @@ export const CanvasEditor: React.FC = () => {
     [wireDrag, checkPairCompatible]
   );
 
-  // Global keyboard shortcuts
+  // Global keyboard shortcuts (paused automatically while typing or when a modal <dialog> is open)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (isEditableTarget(e.target)) return;
+      if (document.querySelector('dialog[open]')) return;
 
       const meta = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
@@ -385,10 +384,6 @@ export const CanvasEditor: React.FC = () => {
       if (key === 'escape') {
         setWireDrag(null);
         setEditingGroupId(null);
-        closePalette();
-        setExportOpen(false);
-        setShortcutsOpen(false);
-        setGalleryOpen(false);
         return;
       }
 
@@ -464,7 +459,11 @@ export const CanvasEditor: React.FC = () => {
         const shouldOpen = spaceDownRef.current && !spaceDraggedRef.current;
         spaceDownRef.current = false;
         spaceDraggedRef.current = false;
-        if (shouldOpen && !isEditableTarget(e.target)) {
+        if (
+          shouldOpen &&
+          !isEditableTarget(e.target) &&
+          !document.querySelector('dialog[open]')
+        ) {
           openPalette(null);
         }
       }
@@ -483,8 +482,6 @@ export const CanvasEditor: React.FC = () => {
     deleteSelected,
     fitView,
     openPalette,
-    closePalette,
-    setExportOpen,
     setShortcutsOpen,
     setGalleryOpen,
     createGroupFromSelection,
@@ -875,7 +872,7 @@ export const CanvasEditor: React.FC = () => {
       onPointerUp={handleCanvasPointerUp}
       onWheel={handleWheel}
       onDoubleClick={handleDoubleClick}
-      className={`sl-dot-grid relative h-full w-full flex-1 overflow-hidden ${
+      className={`sl-dot-grid relative h-full w-full flex-1 overflow-hidden select-none ${
         panState ? 'cursor-grabbing' : 'cursor-default'
       }`}
       style={{
@@ -926,19 +923,22 @@ export const CanvasEditor: React.FC = () => {
                   <input
                     type="text"
                     autoFocus
+                    aria-label="Group name"
                     value={editingGroupLabel}
                     onChange={(e) => setEditingGroupLabel(e.target.value)}
                     onBlur={() => commitGroupRename(group.id)}
                     onKeyDown={(e) => {
                       e.stopPropagation();
                       if (e.key === 'Enter') {
+                        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                        e.preventDefault();
                         commitGroupRename(group.id);
                       } else if (e.key === 'Escape') {
                         setEditingGroupId(null);
                       }
                     }}
                     onPointerDown={(e) => e.stopPropagation()}
-                    className="h-5 w-40 rounded border border-white/25 bg-black/50 px-1.5 text-[11px] font-semibold text-slate-100 outline-none"
+                    className="h-5 w-40 rounded border border-white/25 bg-black/50 px-1.5 text-[11px] font-semibold text-slate-100 select-text"
                   />
                 ) : (
                   <span
@@ -961,7 +961,7 @@ export const CanvasEditor: React.FC = () => {
                 aria-label="Remove group"
                 className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-300 transition hover:bg-black/35 hover:text-white"
               >
-                <X className="h-3 w-3" />
+                <X className="h-3 w-3" aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -1035,9 +1035,10 @@ export const CanvasEditor: React.FC = () => {
           type="button"
           onClick={() => zoomStep(1 / 1.15)}
           title="Zoom out"
+          aria-label="Zoom out"
           className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-300 transition hover:bg-slate-400/15 hover:text-white"
         >
-          <Minus className="h-3.5 w-3.5" />
+          <Minus className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -1058,18 +1059,20 @@ export const CanvasEditor: React.FC = () => {
           type="button"
           onClick={() => zoomStep(1.15)}
           title="Zoom in"
+          aria-label="Zoom in"
           className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-300 transition hover:bg-slate-400/15 hover:text-white"
         >
-          <Plus className="h-3.5 w-3.5" />
+          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
         <div className="mx-0.5 h-4 w-px bg-slate-400/15" />
         <button
           type="button"
           onClick={() => fitView(size.width, size.height)}
           title="Fit graph in view (F)"
+          aria-label="Fit graph in view"
           className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-300 transition hover:bg-slate-400/15 hover:text-white"
         >
-          <Maximize2 className="h-3.5 w-3.5" />
+          <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       </div>
 

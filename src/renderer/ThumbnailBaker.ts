@@ -177,9 +177,9 @@ export class ThumbnailBaker {
     }
 
     visiting.add(nodeId);
-    const inEdges = (incoming.get(nodeId) ?? [])
-      .slice()
-      .sort((a, b) => a.targetPort.localeCompare(b.targetPort) || a.source.localeCompare(b.source));
+    const inEdges = (incoming.get(nodeId) ?? []).toSorted(
+      (a, b) => a.targetPort.localeCompare(b.targetPort) || a.source.localeCompare(b.source)
+    );
 
     const edgeParts: string[] = [];
     for (const edge of inEdges) {

@@ -153,10 +153,10 @@ export const NodeCard: React.FC<NodeCardProps> = React.memo(
               </span>
             )}
             {diagnosticSeverity === 'error' && (
-              <AlertCircle className="h-3.5 w-3.5 text-rose-400" />
+              <AlertCircle className="h-3.5 w-3.5 text-rose-400" aria-hidden="true" />
             )}
             {diagnosticSeverity === 'warning' && (
-              <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
+              <AlertTriangle className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
             )}
           </div>
         </div>
@@ -332,6 +332,7 @@ export const NodeCard: React.FC<NodeCardProps> = React.memo(
                       max={param.max}
                       step={param.step}
                       value={safeVal}
+                      aria-label={param.label}
                       onChange={(e) =>
                         onParamChange(
                           node.id,
@@ -383,6 +384,7 @@ export const NodeCard: React.FC<NodeCardProps> = React.memo(
                     </span>
                     <select
                       value={String(rawVal)}
+                      aria-label={param.label}
                       onChange={(e) => {
                         const match = param.options.find(
                           (o) => String(o.value) === e.target.value
@@ -414,6 +416,8 @@ export const NodeCard: React.FC<NodeCardProps> = React.memo(
                     </span>
                     <button
                       type="button"
+                      aria-label={param.label}
+                      aria-pressed={checked}
                       onClick={() => onParamChange(node.id, param.id, !checked)}
                       className={`rounded-full px-2 py-0.5 text-[10px] font-medium transition ${
                         checked

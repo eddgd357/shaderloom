@@ -149,7 +149,7 @@ export function validateGraph(graph: ShaderGraph): CompileDiagnostic[] {
       if (state === 1) {
         const idx = stack.indexOf(next);
         const cycle = idx >= 0 ? [...stack.slice(idx), next] : [nodeId, next];
-        const sig = [...cycle].sort().join('->');
+        const sig = cycle.toSorted().join('->');
         if (!reportedCycles.has(sig)) {
           reportedCycles.add(sig);
           diagnostics.push({

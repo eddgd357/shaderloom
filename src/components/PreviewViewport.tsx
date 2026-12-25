@@ -366,11 +366,12 @@ export const PreviewViewport: React.FC<PreviewViewportProps> = ({ onEngineReady 
           </span>
 
           <div className="flex shrink-0 items-center gap-1">
-            <div className="flex items-center rounded-md border border-slate-400/15 bg-[#090c13] p-0.5">
+            <div className="flex items-center rounded-md border border-slate-400/15 bg-[#090c13] p-0.5" role="group" aria-label="Preview aspect ratio">
               {ASPECT_OPTIONS.map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
+                  aria-pressed={aspectMode === opt.id}
                   onClick={() => setAspectMode(opt.id)}
                   className={`rounded px-1.5 py-0.5 text-[10px] font-medium transition ${
                     aspectMode === opt.id
@@ -390,7 +391,11 @@ export const PreviewViewport: React.FC<PreviewViewportProps> = ({ onEngineReady 
               aria-label={isPlaying ? 'Pause' : 'Play'}
               className="flex h-6 w-6 items-center justify-center rounded-md border border-slate-400/15 bg-[#121824] text-slate-300 transition hover:border-slate-400/35 hover:text-white"
             >
-              {isPlaying ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+              {isPlaying ? (
+                <Pause className="h-3 w-3" aria-hidden="true" />
+              ) : (
+                <Play className="h-3 w-3" aria-hidden="true" />
+              )}
             </button>
 
             <button
@@ -400,7 +405,7 @@ export const PreviewViewport: React.FC<PreviewViewportProps> = ({ onEngineReady 
               aria-label="Reset time"
               className="flex h-6 w-6 items-center justify-center rounded-md border border-slate-400/15 bg-[#121824] text-slate-300 transition hover:border-slate-400/35 hover:text-white"
             >
-              <RotateCcw className="h-3 w-3" />
+              <RotateCcw className="h-3 w-3" aria-hidden="true" />
             </button>
 
             <button
@@ -408,19 +413,24 @@ export const PreviewViewport: React.FC<PreviewViewportProps> = ({ onEngineReady 
               onClick={handleToggleFullscreen}
               title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen preview'}
               aria-label="Toggle fullscreen"
+              aria-pressed={isFullscreen}
               className="flex h-6 w-6 items-center justify-center rounded-md border border-slate-400/15 bg-[#121824] text-slate-300 transition hover:border-slate-400/35 hover:text-white"
             >
               {isFullscreen ? (
-                <Minimize className="h-3 w-3" />
+                <Minimize className="h-3 w-3" aria-hidden="true" />
               ) : (
-                <Maximize className="h-3 w-3" />
+                <Maximize className="h-3 w-3" aria-hidden="true" />
               )}
             </button>
           </div>
         </div>
 
         {/* Row 2: Full-width PBR Channel Tabs */}
-        <div className="flex h-8 items-center gap-1 border-t border-slate-400/10 bg-[#0b0f17] px-2">
+        <div
+          className="flex h-8 items-center gap-1 border-t border-slate-400/10 bg-[#0b0f17] px-2"
+          role="group"
+          aria-label="PBR output channel"
+        >
           {CHANNELS.map((ch) => {
             const connected =
               ch.id === 'final' || compileResult.pbrOutputs[ch.id] !== undefined;
@@ -430,6 +440,7 @@ export const PreviewViewport: React.FC<PreviewViewportProps> = ({ onEngineReady 
                 key={ch.id}
                 type="button"
                 disabled={!connected}
+                aria-pressed={active}
                 onClick={() => setActiveChannel(ch.id)}
                 title={
                   connected
@@ -445,6 +456,7 @@ export const PreviewViewport: React.FC<PreviewViewportProps> = ({ onEngineReady 
                 }`}
               >
                 <span
+                  aria-hidden="true"
                   className={`h-1.5 w-1.5 shrink-0 rounded-full ${
                     active
                       ? 'bg-sky-400'
@@ -462,11 +474,16 @@ export const PreviewViewport: React.FC<PreviewViewportProps> = ({ onEngineReady 
         {/* Row 3: Compact 3D Mesh & Audio Reactive Strip */}
         <div className="flex h-8 items-center justify-between gap-2 overflow-x-auto border-t border-slate-400/10 bg-[#090d14] px-2">
           {/* 2D / 3D Mesh Mode */}
-          <div className="flex shrink-0 items-center rounded-md border border-slate-400/15 bg-[#06090e] p-0.5">
+          <div
+            className="flex shrink-0 items-center rounded-md border border-slate-400/15 bg-[#06090e] p-0.5"
+            role="group"
+            aria-label="Preview geometry mode"
+          >
             {PREVIEW_MODES.map((m) => (
               <button
                 key={m.id}
                 type="button"
+                aria-pressed={previewMode === m.id}
                 onClick={() => handleSelectPreviewMode(m.id)}
                 title={
                   m.id === '2d'
@@ -486,8 +503,13 @@ export const PreviewViewport: React.FC<PreviewViewportProps> = ({ onEngineReady 
 
           {/* Audio Reactive Pill + 12-Bar Live Spectrum Meter */}
           <div className="flex shrink-0 items-center gap-1.5">
-            <div className="flex items-center gap-0.5 rounded-md border border-slate-400/15 bg-[#06090e] p-0.5">
+            <div
+              className="flex items-center gap-0.5 rounded-md border border-slate-400/15 bg-[#06090e] p-0.5"
+              role="group"
+              aria-label="Audio reactive source"
+            >
               <Volume2
+                aria-hidden="true"
                 className={`mx-0.5 h-3 w-3 shrink-0 ${
                   audioMode === 'off' ? 'text-slate-600' : 'text-cyan-400'
                 }`}
@@ -496,6 +518,7 @@ export const PreviewViewport: React.FC<PreviewViewportProps> = ({ onEngineReady 
                 <button
                   key={mode.id}
                   type="button"
+                  aria-pressed={audioMode === mode.id}
                   onClick={() => setAudioMode(mode.id)}
                   title={
                     mode.id === 'off'
@@ -581,13 +604,14 @@ export const PreviewViewport: React.FC<PreviewViewportProps> = ({ onEngineReady 
                 onClick={() => setAutoRotate(!autoRotate)}
                 title={autoRotate ? 'Pause 3D auto-rotate' : 'Enable 3D auto-rotate'}
                 aria-label="Toggle auto-rotate"
+                aria-pressed={autoRotate}
                 className={`flex h-5 w-5 items-center justify-center rounded-full transition ${
                   autoRotate
                     ? 'bg-fuchsia-500/30 text-fuchsia-200'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
-                <RotateCw className="h-3 w-3" />
+                <RotateCw className="h-3 w-3" aria-hidden="true" />
               </button>
 
               <span className="h-3 w-px bg-white/15" />
@@ -603,8 +627,9 @@ export const PreviewViewport: React.FC<PreviewViewportProps> = ({ onEngineReady 
                   max={0.25}
                   step={0.005}
                   value={displacementScale}
+                  aria-label="Height displacement"
                   onChange={(e) => setDisplacementScale(Number(e.target.value))}
-                  className="sl-slider h-1 w-14 cursor-pointer"
+                  className="sl-slider w-14 cursor-pointer"
                 />
               </label>
 
@@ -617,7 +642,7 @@ export const PreviewViewport: React.FC<PreviewViewportProps> = ({ onEngineReady 
                 aria-label="Reset camera"
                 className="flex h-5 w-5 items-center justify-center rounded-full text-slate-300 transition hover:bg-white/10 hover:text-white"
               >
-                <Focus className="h-3 w-3" />
+                <Focus className="h-3 w-3" aria-hidden="true" />
               </button>
             </div>
           )}
@@ -625,7 +650,7 @@ export const PreviewViewport: React.FC<PreviewViewportProps> = ({ onEngineReady 
           {/* Context lost overlay */}
           {contextLost && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-[#090b10]/90 p-4 text-center backdrop-blur-sm">
-              <AlertTriangle className="h-6 w-6 text-amber-400" />
+              <AlertTriangle className="h-6 w-6 text-amber-400" aria-hidden="true" />
               <p className="text-xs font-semibold text-slate-100">
                 WebGL2 GPU Context Lost
               </p>

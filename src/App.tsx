@@ -71,11 +71,12 @@ export const App: React.FC = () => {
         <div
           role="separator"
           aria-orientation="vertical"
+          aria-label="Resize preview and inspector sidebar"
           onPointerDown={() => {
             resizingHRef.current = true;
             document.body.style.cursor = 'col-resize';
           }}
-          className="group relative z-20 w-1 shrink-0 cursor-col-resize bg-[#0b0f17] transition-colors hover:bg-sky-500/45"
+          className="group relative z-20 w-1 shrink-0 cursor-col-resize bg-[#0b0f17] select-none transition-colors hover:bg-sky-500/45"
         >
           <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-slate-400/15 group-hover:bg-sky-400/80" />
         </div>
@@ -83,6 +84,7 @@ export const App: React.FC = () => {
         {/* Right Column: Live WebGL2 Preview + Inspector */}
         <aside
           ref={rightColRef}
+          aria-label="Preview and Inspector"
           style={{ width: `${rightWidth}px` }}
           className="flex min-h-0 shrink-0 flex-col overflow-hidden bg-[#0d1118]"
         >
@@ -98,11 +100,12 @@ export const App: React.FC = () => {
           <div
             role="separator"
             aria-orientation="horizontal"
+            aria-label="Resize preview viewport and inspector panel"
             onPointerDown={() => {
               resizingVRef.current = true;
               document.body.style.cursor = 'row-resize';
             }}
-            className="group relative z-20 h-1 shrink-0 cursor-row-resize bg-[#0b0f17] transition-colors hover:bg-sky-500/45"
+            className="group relative z-20 h-1 shrink-0 cursor-row-resize bg-[#0b0f17] select-none transition-colors hover:bg-sky-500/45"
           >
             <div className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-slate-400/15 group-hover:bg-sky-400/80" />
           </div>

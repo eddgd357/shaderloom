@@ -3,89 +3,22 @@ import type { GraphEdge, GraphNode, NodeGroup, ShaderGraph } from './types';
 const BASE64_ALPHABET =
   'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
-function utf8Encode(str: string): number[] {
-  const bytes: number[] = [];
-  for (let i = 0; i < str.length; i++) {
-    let code = str.charCodeAt(i);
-    if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
-      const next = str.charCodeAt(i + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        code = 0x10000 + ((code - 0xd800) << 10) + (next - 0xdc00);
-        i++;
-      }
-    }
-    if (code <= 0x7f) {
-      bytes.push(code);
-    } else if (code <= 0x7ff) {
-      bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
-    } else if (code <= 0xffff) {
-      bytes.push(
-        0xe0 | (code >> 12),
-        0x80 | ((code >> 6) & 0x3f),
-        0x80 | (code & 0x3f)
-      );
-    } else {
-      bytes.push(
-        0xf0 | (code >> 18),
-        0x80 | ((code >> 12) & 0x3f),
-        0x80 | ((code >> 6) & 0x3f),
-        0x80 | (code & 0x3f)
-      );
-    }
-  }
-  return bytes;
+const utf8Encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
+
+function utf8Encode(str: string): Uint8Array {
+  return utf8Encoder.encode(str);
 }
 
-function utf8Decode(bytes: number[]): string | null {
-  let out = '';
-  let i = 0;
-  while (i < bytes.length) {
-    const b0 = bytes[i++];
-    if (b0 < 0x80) {
-      out += String.fromCharCode(b0);
-    } else if ((b0 & 0xe0) === 0xc0) {
-      if (i >= bytes.length) return null;
-      const b1 = bytes[i++];
-      if ((b1 & 0xc0) !== 0x80) return null;
-      out += String.fromCharCode(((b0 & 0x1f) << 6) | (b1 & 0x3f));
-    } else if ((b0 & 0xf0) === 0xe0) {
-      if (i + 1 >= bytes.length) return null;
-      const b1 = bytes[i++];
-      const b2 = bytes[i++];
-      if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80) return null;
-      out += String.fromCharCode(
-        ((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f)
-      );
-    } else if ((b0 & 0xf8) === 0xf0) {
-      if (i + 2 >= bytes.length) return null;
-      const b1 = bytes[i++];
-      const b2 = bytes[i++];
-      const b3 = bytes[i++];
-      if (
-        (b1 & 0xc0) !== 0x80 ||
-        (b2 & 0xc0) !== 0x80 ||
-        (b3 & 0xc0) !== 0x80
-      ) {
-        return null;
-      }
-      const code =
-        ((b0 & 0x07) << 18) |
-        ((b1 & 0x3f) << 12) |
-        ((b2 & 0x3f) << 6) |
-        (b3 & 0x3f);
-      const offset = code - 0x10000;
-      out += String.fromCharCode(
-        0xd800 + (offset >> 10),
-        0xdc00 + (offset & 0x3ff)
-      );
-    } else {
-      return null;
-    }
+function utf8Decode(bytes: Uint8Array): string | null {
+  try {
+    return utf8Decoder.decode(bytes);
+  } catch {
+    return null;
   }
-  return out;
 }
 
-function bytesToBase64Url(bytes: number[]): string {
+function bytesToBase64Url(bytes: Uint8Array): string {
   let result = '';
   for (let i = 0; i < bytes.length; i += 3) {
     const b0 = bytes[i];
@@ -104,7 +37,7 @@ function bytesToBase64Url(bytes: number[]): string {
   return result.replace(/\+/g, '-').replace(/\//g, '_');
 }
 
-function base64UrlToBytes(input: string): number[] | null {
+function base64UrlToBytes(input: string): Uint8Array | null {
   const cleaned = input.replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
   if (!/^[A-Za-z0-9+/]*$/.test(cleaned)) {
     return null;
@@ -126,7 +59,7 @@ function base64UrlToBytes(input: string): number[] | null {
       }
     }
   }
-  return bytes;
+  return new Uint8Array(bytes);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -51,8 +51,17 @@ export const TopBar: React.FC = () => {
         setPresetMenuOpen(false);
       }
     };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPresetMenuOpen(false);
+      }
+    };
     window.addEventListener('mousedown', handleOutside);
-    return () => window.removeEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      window.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleKey);
+    };
   }, [presetMenuOpen]);
 
   const groupedPresets = useMemo(() => {
@@ -82,7 +91,7 @@ export const TopBar: React.FC = () => {
       <div className="flex min-w-0 items-center gap-2.5">
         <div className="flex shrink-0 items-center gap-2">
           <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-sky-400/25 bg-gradient-to-br from-sky-500/20 via-indigo-500/15 to-emerald-500/20 shadow-[0_0_16px_rgba(56,189,248,0.18)]">
-            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none">
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" aria-hidden="true">
               <path
                 d="M12 2.5L20.5 7.5V16.5L12 21.5L3.5 16.5V7.5L12 2.5Z"
                 stroke="#38bdf8"
@@ -106,9 +115,9 @@ export const TopBar: React.FC = () => {
               />
             </svg>
           </div>
-          <span className="text-[13px] font-semibold tracking-tight text-slate-100">
+          <h1 className="text-[13px] font-semibold tracking-tight text-slate-100">
             ShaderLoom
-          </span>
+          </h1>
           <span className="hidden rounded-md border border-sky-400/25 bg-sky-500/12 px-1.5 py-0.5 font-mono text-[10px] font-medium text-sky-300 sm:inline-flex">
             v2.0.0
           </span>
@@ -121,14 +130,16 @@ export const TopBar: React.FC = () => {
           <button
             type="button"
             onClick={() => setPresetMenuOpen((o) => !o)}
+            aria-expanded={presetMenuOpen}
+            aria-haspopup="true"
             className="flex h-8 max-w-[165px] items-center gap-1.5 rounded-lg border border-slate-400/15 bg-[#121824] px-2.5 text-xs font-medium text-slate-200 transition hover:border-slate-400/30 hover:bg-[#171f2f] xl:max-w-[210px]"
             title="Switch shader preset"
           >
-            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400" />
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400" aria-hidden="true" />
             <span className="truncate">
               {currentPreset ? currentPreset.name : `${graphName} *`}
             </span>
-            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
           </button>
 
           {presetMenuOpen && (
@@ -176,9 +187,10 @@ export const TopBar: React.FC = () => {
           type="button"
           onClick={() => setGalleryOpen(true)}
           title="Open Preset Gallery (G)"
+          aria-label="Gallery"
           className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-fuchsia-400/25 bg-fuchsia-500/10 px-2.5 text-xs font-medium text-fuchsia-200 transition hover:border-fuchsia-400/50 hover:bg-fuchsia-500/20"
         >
-          <Sparkles className="h-3.5 w-3.5" />
+          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
           <span className="hidden md:inline">Gallery</span>
         </button>
       </div>
@@ -191,7 +203,7 @@ export const TopBar: React.FC = () => {
           className="flex h-8 items-center gap-1.5 rounded-lg border border-sky-400/35 bg-sky-500/15 px-2.5 text-xs font-medium text-sky-200 transition hover:border-sky-400/60 hover:bg-sky-500/25"
           title="Add Node (Tab, Space, or Ctrl+K)"
         >
-          <Plus className="h-3.5 w-3.5" />
+          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Add Node</span>
         </button>
 
@@ -204,7 +216,7 @@ export const TopBar: React.FC = () => {
             aria-label="Undo"
             className="flex h-7 w-7 items-center justify-center rounded-md text-slate-300 transition hover:bg-slate-400/15 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
           >
-            <Undo2 className="h-3.5 w-3.5" />
+            <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -214,7 +226,7 @@ export const TopBar: React.FC = () => {
             aria-label="Redo"
             className="flex h-7 w-7 items-center justify-center rounded-md text-slate-300 transition hover:bg-slate-400/15 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
           >
-            <Redo2 className="h-3.5 w-3.5" />
+            <Redo2 className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
 
@@ -226,7 +238,7 @@ export const TopBar: React.FC = () => {
             aria-label="Auto-layout graph"
             className="flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-slate-300 transition hover:bg-slate-400/15 hover:text-white"
           >
-            <LayoutGrid className="h-3.5 w-3.5" />
+            <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
             <span className="hidden xl:inline">Layout</span>
           </button>
           <button
@@ -236,7 +248,7 @@ export const TopBar: React.FC = () => {
             aria-label="Fit view"
             className="flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-slate-300 transition hover:bg-slate-400/15 hover:text-white"
           >
-            <Maximize2 className="h-3.5 w-3.5" />
+            <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
             <span className="hidden xl:inline">Fit</span>
           </button>
           <div className="mx-0.5 h-4 w-px bg-slate-400/15" />
@@ -248,14 +260,15 @@ export const TopBar: React.FC = () => {
                 ? 'Hide live node preview thumbnails'
                 : 'Show live node preview thumbnails'
             }
-            aria-label="Toggle node thumbnails"
+            aria-label="Thumbs: toggle node preview thumbnails"
+            aria-pressed={thumbnailsEnabled}
             className={`flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium transition ${
               thumbnailsEnabled
                 ? 'bg-sky-500/20 text-sky-200'
                 : 'text-slate-400 hover:bg-slate-400/15 hover:text-white'
             }`}
           >
-            <ImageIcon className="h-3.5 w-3.5" />
+            <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
             <span className="hidden xl:inline">Thumbs</span>
           </button>
           <button
@@ -270,7 +283,7 @@ export const TopBar: React.FC = () => {
             aria-label="Group selected nodes"
             className="flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-slate-300 transition hover:bg-slate-400/15 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
           >
-            <Group className="h-3.5 w-3.5" />
+            <Group className="h-3.5 w-3.5" aria-hidden="true" />
             <span className="hidden xl:inline">Group</span>
           </button>
         </div>
@@ -291,6 +304,7 @@ export const TopBar: React.FC = () => {
           }`}
         >
           <span
+            aria-hidden="true"
             className={`h-1.5 w-1.5 rounded-full ${
               errorCount > 0
                 ? 'bg-rose-400'
@@ -315,9 +329,10 @@ export const TopBar: React.FC = () => {
           type="button"
           onClick={shareLink}
           title="Copy shareable URL link"
+          aria-label="Share link"
           className="flex h-8 items-center gap-1.5 rounded-lg border border-slate-400/15 bg-[#121824] px-2.5 text-xs font-medium text-slate-200 transition hover:border-slate-400/30 hover:bg-[#171f2f]"
         >
-          <Share2 className="h-3.5 w-3.5 text-slate-400" />
+          <Share2 className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
           <span className="hidden lg:inline">Share</span>
         </button>
 
@@ -327,7 +342,7 @@ export const TopBar: React.FC = () => {
           title="Export PNG, PBR pack, HTML, GLSL, or project file"
           className="flex h-8 items-center gap-1.5 rounded-lg border border-emerald-400/30 bg-emerald-500/15 px-2.5 text-xs font-medium text-emerald-200 transition hover:border-emerald-400/55 hover:bg-emerald-500/25"
         >
-          <Download className="h-3.5 w-3.5" />
+          <Download className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Export</span>
         </button>
 
@@ -338,7 +353,7 @@ export const TopBar: React.FC = () => {
           aria-label="Keyboard shortcuts"
           className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-400/15 bg-[#121824] text-slate-300 transition hover:border-slate-400/30 hover:bg-[#171f2f] hover:text-white"
         >
-          <HelpCircle className="h-4 w-4" />
+          <HelpCircle className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
     </header>
