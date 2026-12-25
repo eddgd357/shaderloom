@@ -1,0 +1,172 @@
+import type { PresetDefinition } from '../types';
+
+export const SDF_MANDALA_PRESET: PresetDefinition = {
+  id: 'sdf-mandala',
+  name: 'SDF Mandala',
+  category: 'Geometry',
+  description:
+    'Counter-rotating signed distance polygon and star carved with smooth booleans, shaded via a spectral cosine palette and multi-pass bloom.',
+  graph: {
+    version: 1,
+    id: 'preset-sdf-mandala',
+    name: 'SDF Mandala',
+    description:
+      'Sacred geometric rosette rendered from pure signed distance primitives and contour rings.',
+    nodes: [
+      {
+        id: 'uv_1',
+        type: 'uv',
+        position: { x: 0, y: 260 },
+        params: {},
+      },
+      {
+        id: 'time_fwd',
+        type: 'time',
+        position: { x: 0, y: 80 },
+        params: { speed: 0.28, offset: 0.0 },
+      },
+      {
+        id: 'time_rev',
+        type: 'time',
+        position: { x: 0, y: 440 },
+        params: { speed: -0.22, offset: 0.5 },
+      },
+      {
+        id: 'poly_1',
+        type: 'sdfPolygon',
+        position: { x: 270, y: 60 },
+        params: {
+          center: [0.5, 0.5],
+          radius: 0.31,
+          sides: 8,
+          angle: 0.0,
+          aspectCorrect: true,
+        },
+      },
+      {
+        id: 'star_1',
+        type: 'sdfStar',
+        position: { x: 270, y: 240 },
+        params: {
+          center: [0.5, 0.5],
+          radius: 0.38,
+          points: 8,
+          innerRatio: 0.42,
+          angle: 22.5,
+          aspectCorrect: true,
+        },
+      },
+      {
+        id: 'circle_1',
+        type: 'sdfCircle',
+        position: { x: 270, y: 420 },
+        params: {
+          center: [0.5, 0.5],
+          radius: 0.11,
+          aspectCorrect: true,
+        },
+      },
+      {
+        id: 'polar_1',
+        type: 'polarCoords',
+        position: { x: 270, y: 600 },
+        params: {
+          center: [0.5, 0.5],
+          aspectCorrect: true,
+        },
+      },
+      {
+        id: 'union_1',
+        type: 'sdfBoolean',
+        position: { x: 540, y: 150 },
+        params: {
+          op: 'smoothUnion',
+          smoothness: 0.055,
+        },
+      },
+      {
+        id: 'sub_1',
+        type: 'sdfBoolean',
+        position: { x: 810, y: 210 },
+        params: {
+          op: 'smoothSubtract',
+          smoothness: 0.04,
+        },
+      },
+      {
+        id: 'phase_add',
+        type: 'mathOp',
+        position: { x: 540, y: 540 },
+        params: { op: 'add' },
+      },
+      {
+        id: 'pal_1',
+        type: 'cosinePalette',
+        position: { x: 810, y: 460 },
+        params: {
+          bias: [0.5, 0.46, 0.56],
+          amplitude: [0.48, 0.44, 0.44],
+          frequency: [1.0, 1.0, 1.0],
+          phase: [0.02, 0.24, 0.58],
+          scale: 1.85,
+          offset: 0.1,
+        },
+      },
+      {
+        id: 'render_1',
+        type: 'sdfRender',
+        position: { x: 1080, y: 260 },
+        params: {
+          fill: [0.2, 0.8, 1.0],
+          strokeColor: [1.0, 0.9, 0.65],
+          background: [0.018, 0.014, 0.052],
+          strokeWidth: 0.012,
+          glowWidth: 0.08,
+          glowIntensity: 0.88,
+          softness: 0.003,
+          repeatRings: 34.0,
+        },
+      },
+      {
+        id: 'bloom_1',
+        type: 'bloomGlow',
+        position: { x: 1350, y: 260 },
+        params: {
+          threshold: 0.38,
+          intensity: 0.85,
+          radius: 2.8,
+        },
+      },
+      {
+        id: 'out_1',
+        type: 'mainOutput',
+        position: { x: 1620, y: 260 },
+        params: {
+          toneMap: 'aces',
+          exposure: 1.15,
+          gamma: 1.0,
+        },
+      },
+    ],
+    edges: [
+      { id: 'e1', source: 'uv_1', sourcePort: 'uv', target: 'poly_1', targetPort: 'uv' },
+      { id: 'e2', source: 'time_fwd', sourcePort: 'time', target: 'poly_1', targetPort: 'rotation' },
+      { id: 'e3', source: 'uv_1', sourcePort: 'uv', target: 'star_1', targetPort: 'uv' },
+      { id: 'e4', source: 'time_rev', sourcePort: 'time', target: 'star_1', targetPort: 'rotation' },
+      { id: 'e5', source: 'uv_1', sourcePort: 'uv', target: 'circle_1', targetPort: 'uv' },
+      { id: 'e6', source: 'uv_1', sourcePort: 'uv', target: 'polar_1', targetPort: 'uv' },
+      { id: 'e7', source: 'poly_1', sourcePort: 'dist', target: 'union_1', targetPort: 'a' },
+      { id: 'e8', source: 'star_1', sourcePort: 'dist', target: 'union_1', targetPort: 'b' },
+      { id: 'e9', source: 'union_1', sourcePort: 'dist', target: 'sub_1', targetPort: 'a' },
+      { id: 'e10', source: 'circle_1', sourcePort: 'dist', target: 'sub_1', targetPort: 'b' },
+      { id: 'e11', source: 'polar_1', sourcePort: 'radius', target: 'phase_add', targetPort: 'a' },
+      { id: 'e12', source: 'time_fwd', sourcePort: 'time', target: 'phase_add', targetPort: 'b' },
+      { id: 'e13', source: 'phase_add', sourcePort: 'value', target: 'pal_1', targetPort: 't' },
+      { id: 'e14', source: 'sub_1', sourcePort: 'dist', target: 'render_1', targetPort: 'dist' },
+      { id: 'e15', source: 'pal_1', sourcePort: 'color', target: 'render_1', targetPort: 'fillColor' },
+      { id: 'e16', source: 'pal_1', sourcePort: 'color', target: 'render_1', targetPort: 'glowColor' },
+      { id: 'e17', source: 'render_1', sourcePort: 'color', target: 'bloom_1', targetPort: 'color' },
+      { id: 'e18', source: 'bloom_1', sourcePort: 'color', target: 'out_1', targetPort: 'color' },
+    ],
+  },
+};

@@ -1,0 +1,156 @@
+import type { PresetDefinition } from '../types';
+
+export const AURORA_PRESET: PresetDefinition = {
+  id: 'liquid-aurora',
+  name: 'Liquid Aurora',
+  category: 'Atmospheric',
+  description:
+    'Silky northern lights ribbons sculpted with domain-warped FBM noise, sine wave modulation, cosine color cycling, and analog film grain.',
+  graph: {
+    version: 1,
+    id: 'preset-liquid-aurora',
+    name: 'Liquid Aurora',
+    description:
+      'Animated emerald, cyan, and violet aurora curtains drifting over a deep polar sky.',
+    nodes: [
+      {
+        id: 'uv_1',
+        type: 'uv',
+        position: { x: 0, y: 260 },
+        params: {},
+      },
+      {
+        id: 'warp_1',
+        type: 'domainWarp',
+        position: { x: 270, y: 180 },
+        params: {
+          strength: 0.56,
+          scale: 2.1,
+          octaves: 4,
+          speed: 0.28,
+        },
+      },
+      {
+        id: 'fbm_1',
+        type: 'fbmNoise',
+        position: { x: 540, y: 80 },
+        params: {
+          basis: 'simplex',
+          scale: 3.1,
+          octaves: 5,
+          lacunarity: 2.05,
+          gain: 0.52,
+          speed: 0.14,
+          seed: 5.0,
+        },
+      },
+      {
+        id: 'wave_1',
+        type: 'wavePattern',
+        position: { x: 540, y: 280 },
+        params: {
+          kind: 'sine',
+          frequency: 3.6,
+          amplitude: 1.0,
+          angle: 20.0,
+          speed: 0.78,
+        },
+      },
+      {
+        id: 'grad_1',
+        type: 'gradient',
+        position: { x: 540, y: 480 },
+        params: {
+          kind: 'diamond',
+          angle: 0.0,
+          center: [0.5, 0.52],
+          scale: 0.92,
+          invert: false,
+        },
+      },
+      {
+        id: 'mul_1',
+        type: 'mathOp',
+        position: { x: 810, y: 180 },
+        params: { op: 'mul' },
+      },
+      {
+        id: 'smooth_1',
+        type: 'smoothstepNode',
+        position: { x: 1080, y: 120 },
+        params: {
+          edge0: 0.05,
+          edge1: 0.76,
+        },
+      },
+      {
+        id: 'mul_mask',
+        type: 'mathOp',
+        position: { x: 1080, y: 340 },
+        params: { op: 'mul' },
+      },
+      {
+        id: 'sky_1',
+        type: 'constColor',
+        position: { x: 1080, y: 520 },
+        params: { color: [0.01, 0.025, 0.075] },
+      },
+      {
+        id: 'pal_1',
+        type: 'cosinePalette',
+        position: { x: 1350, y: 120 },
+        params: {
+          bias: [0.16, 0.42, 0.46],
+          amplitude: [0.36, 0.54, 0.5],
+          frequency: [1.0, 1.0, 0.85],
+          phase: [0.52, 0.16, 0.72],
+          scale: 1.05,
+          offset: 0.06,
+        },
+      },
+      {
+        id: 'mix_1',
+        type: 'mixLerp',
+        position: { x: 1620, y: 260 },
+        params: { factor: 0.5 },
+      },
+      {
+        id: 'grain_1',
+        type: 'filmGrain',
+        position: { x: 1890, y: 260 },
+        params: {
+          strength: 0.04,
+          scale: 1.0,
+          animated: true,
+        },
+      },
+      {
+        id: 'out_1',
+        type: 'mainOutput',
+        position: { x: 2160, y: 260 },
+        params: {
+          toneMap: 'aces',
+          exposure: 1.3,
+          gamma: 1.0,
+        },
+      },
+    ],
+    edges: [
+      { id: 'e1', source: 'uv_1', sourcePort: 'uv', target: 'warp_1', targetPort: 'uv' },
+      { id: 'e2', source: 'warp_1', sourcePort: 'uv', target: 'fbm_1', targetPort: 'uv' },
+      { id: 'e3', source: 'warp_1', sourcePort: 'uv', target: 'wave_1', targetPort: 'uv' },
+      { id: 'e4', source: 'uv_1', sourcePort: 'uv', target: 'grad_1', targetPort: 'uv' },
+      { id: 'e5', source: 'fbm_1', sourcePort: 'value', target: 'mul_1', targetPort: 'a' },
+      { id: 'e6', source: 'wave_1', sourcePort: 'value', target: 'mul_1', targetPort: 'b' },
+      { id: 'e7', source: 'mul_1', sourcePort: 'value', target: 'smooth_1', targetPort: 'x' },
+      { id: 'e8', source: 'smooth_1', sourcePort: 'value', target: 'pal_1', targetPort: 't' },
+      { id: 'e9', source: 'smooth_1', sourcePort: 'value', target: 'mul_mask', targetPort: 'a' },
+      { id: 'e10', source: 'grad_1', sourcePort: 'value', target: 'mul_mask', targetPort: 'b' },
+      { id: 'e11', source: 'sky_1', sourcePort: 'color', target: 'mix_1', targetPort: 'a' },
+      { id: 'e12', source: 'pal_1', sourcePort: 'color', target: 'mix_1', targetPort: 'b' },
+      { id: 'e13', source: 'mul_mask', sourcePort: 'value', target: 'mix_1', targetPort: 't' },
+      { id: 'e14', source: 'mix_1', sourcePort: 'value', target: 'grain_1', targetPort: 'color' },
+      { id: 'e15', source: 'grain_1', sourcePort: 'color', target: 'out_1', targetPort: 'color' },
+    ],
+  },
+};

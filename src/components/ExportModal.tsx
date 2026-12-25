@@ -1,0 +1,384 @@
+import React, { useRef, useState } from 'react';
+import {
+  Camera,
+  Code2,
+  Download,
+  FileCode,
+  FileJson,
+  Layers,
+  Loader2,
+  Upload,
+  X,
+} from 'lucide-react';
+import type { PbrChannel } from '@/core/types';
+import { compileGraph } from '@/core/compiler/glslCompiler';
+import { deserializeGraph } from '@/core/serialization';
+import type { WebGL2Engine } from '@/renderer/WebGL2Engine';
+import {
+  exportGlslSource,
+  exportPbrZipPack,
+  exportPngSnapshot,
+  exportProjectJson,
+  exportStandaloneHtml,
+} from '@/export/exportManager';
+import { useStudioStore } from '@/store/useStudioStore';
+
+interface ExportModalProps {
+  engine: WebGL2Engine | null;
+}
+
+const SIZES = [512, 1024, 2048] as const;
+const PBR_MAPS: Array<{ id: Exclude<PbrChannel, 'final'>; label: string }> = [
+  { id: 'albedo', label: 'Albedo' },
+  { id: 'normal', label: 'Normal' },
+  { id: 'roughness', label: 'Roughness' },
+  { id: 'height', label: 'Height' },
+];
+
+export const ExportModal: React.FC<ExportModalProps> = ({ engine }) => {
+  const open = useStudioStore((s) => s.exportOpen);
+  const setOpen = useStudioStore((s) => s.setExportOpen);
+  const graph = useStudioStore((s) => s.graph);
+  const compileResult = useStudioStore((s) => s.compileResult);
+  const activeChannel = useStudioStore((s) => s.activeChannel);
+  const importGraph = useStudioStore((s) => s.importGraph);
+  const addToast = useStudioStore((s) => s.addToast);
+
+  const [pngSize, setPngSize] = useState<number>(1024);
+  const [pbrSize, setPbrSize] = useState<number>(1024);
+  const [busyTask, setBusyTask] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  if (!open) return null;
+
+  const safeName = (graph.name || 'shaderloom-material')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '') || 'shaderloom';
+
+  const runTask = async (taskId: string, fn: () => Promise<unknown> | unknown, successMsg: string) => {
+    setBusyTask(taskId);
+    try {
+      await fn();
+      addToast(successMsg, 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Export failed.';
+      addToast(msg, 'error');
+    } finally {
+      setBusyTask(null);
+    }
+  };
+
+  const handleImportFile = (file: File | undefined) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const text = String(reader.result ?? '');
+        const parsed = deserializeGraph(text);
+        importGraph(parsed, file.name);
+        setOpen(false);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Could not import project file.';
+        addToast(msg, 'error');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
+      onClick={() => setOpen(false)}
+    >
+      <div
+        className="flex max-h-[86vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-400/20 bg-[#0e121a] shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-slate-400/12 px-5 py-3.5">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400">
+              <Download className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-slate-100">Export Studio Output</h2>
+              <p className="text-[11px] text-slate-400">
+                Download textures, standalone runners, shader code, or project backups
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-400/10 hover:text-slate-100"
+            aria-label="Close export modal"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="grid gap-3 overflow-y-auto p-5 sm:grid-cols-2">
+          {/* 1. PNG Snapshot */}
+          <div className="flex flex-col justify-between gap-3 rounded-xl border border-slate-400/15 bg-[#121824] p-4">
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2">
+                <Camera className="h-4 w-4 text-sky-400" />
+                <h3 className="text-xs font-semibold text-slate-100">PNG Snapshot</h3>
+              </div>
+              <p className="text-[11px] leading-relaxed text-slate-400">
+                Render the active channel (<span className="font-medium text-sky-300 capitalize">{activeChannel}</span>) at crisp studio resolution.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center gap-1">
+                {SIZES.map((sz) => (
+                  <button
+                    key={sz}
+                    type="button"
+                    onClick={() => setPngSize(sz)}
+                    className={`flex-1 rounded-md border py-1 font-mono text-[10px] font-medium transition ${
+                      pngSize === sz
+                        ? 'border-sky-400/50 bg-sky-500/20 text-sky-200'
+                        : 'border-slate-400/15 bg-[#090d14] text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {sz}px
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={!engine || busyTask !== null}
+                onClick={() => {
+                  if (!engine) return;
+                  runTask(
+                    'png',
+                    () => exportPngSnapshot(engine, safeName, pngSize, activeChannel),
+                    `Saved ${pngSize}×${pngSize} PNG snapshot.`
+                  );
+                }}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-sky-500/20 px-3 py-1.5 text-xs font-medium text-sky-200 ring-1 ring-sky-400/40 transition hover:bg-sky-500/30 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                {busyTask === 'png' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                Export PNG
+              </button>
+            </div>
+          </div>
+
+          {/* 2. PBR Texture Pack ZIP */}
+          <div className="flex flex-col justify-between gap-3 rounded-xl border border-slate-400/15 bg-[#121824] p-4">
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2">
+                <Layers className="h-4 w-4 text-emerald-400" />
+                <h3 className="text-xs font-semibold text-slate-100">
+                  PBR Texture Pack (.zip)
+                </h3>
+              </div>
+              <p className="text-[11px] leading-relaxed text-slate-400">
+                Bundles Final + wired PBR maps and a <code className="font-mono text-slate-300">manifest.json</code> inside one ZIP archive.
+              </p>
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                {PBR_MAPS.map((m) => {
+                  const wired = compileResult.pbrOutputs[m.id] !== undefined;
+                  return (
+                    <span
+                      key={m.id}
+                      className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                        wired
+                          ? 'bg-emerald-500/15 text-emerald-300'
+                          : 'bg-slate-400/10 text-slate-500'
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          wired ? 'bg-emerald-400' : 'bg-slate-600'
+                        }`}
+                      />
+                      {m.label}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center gap-1">
+                {SIZES.map((sz) => (
+                  <button
+                    key={sz}
+                    type="button"
+                    onClick={() => setPbrSize(sz)}
+                    className={`flex-1 rounded-md border py-1 font-mono text-[10px] font-medium transition ${
+                      pbrSize === sz
+                        ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                        : 'border-slate-400/15 bg-[#090d14] text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {sz}px
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={!engine || busyTask !== null}
+                onClick={() => {
+                  if (!engine) return;
+                  runTask(
+                    'pbr',
+                    () => exportPbrZipPack(engine, compileResult, safeName, pbrSize),
+                    `Exported ${pbrSize}px PBR texture pack ZIP.`
+                  );
+                }}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-500/20 px-3 py-1.5 text-xs font-medium text-emerald-200 ring-1 ring-emerald-400/40 transition hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                {busyTask === 'pbr' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                Export PBR Pack
+              </button>
+            </div>
+          </div>
+
+          {/* 3. Standalone Offline HTML Runner */}
+          <div className="flex flex-col justify-between gap-3 rounded-xl border border-slate-400/15 bg-[#121824] p-4">
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2">
+                <FileCode className="h-4 w-4 text-violet-400" />
+                <h3 className="text-xs font-semibold text-slate-100">
+                  Standalone Offline HTML
+                </h3>
+              </div>
+              <p className="text-[11px] leading-relaxed text-slate-400">
+                Single self-contained WebGL2 HTML page that plays your animated shader directly in any browser.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={busyTask !== null}
+              onClick={() =>
+                runTask(
+                  'html',
+                  () => exportStandaloneHtml(compileResult, safeName),
+                  'Downloaded standalone HTML shader runner.'
+                )
+              }
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-violet-500/20 px-3 py-1.5 text-xs font-medium text-violet-200 ring-1 ring-violet-400/40 transition hover:bg-violet-500/30 disabled:opacity-45"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export .html Runner
+            </button>
+          </div>
+
+          {/* 4. GLSL Source Export */}
+          <div className="flex flex-col justify-between gap-3 rounded-xl border border-slate-400/15 bg-[#121824] p-4">
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2">
+                <Code2 className="h-4 w-4 text-amber-400" />
+                <h3 className="text-xs font-semibold text-slate-100">
+                  GLSL Shader Source (.glsl)
+                </h3>
+              </div>
+              <p className="text-[11px] leading-relaxed text-slate-400">
+                Download clean generated fragment code targeting WebGL2 ES 3.00 or Shadertoy.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                disabled={busyTask !== null}
+                onClick={() =>
+                  runTask(
+                    'glsl-wgl2',
+                    () => exportGlslSource(compileResult, safeName, 'webgl2'),
+                    'Downloaded WebGL2 ES 3.00 shader source.'
+                  )
+                }
+                className="flex items-center justify-center gap-1 rounded-lg border border-amber-400/35 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-45"
+              >
+                <Download className="h-3 w-3" />
+                WebGL2
+              </button>
+              <button
+                type="button"
+                disabled={busyTask !== null}
+                onClick={() =>
+                  runTask(
+                    'glsl-st',
+                    () => {
+                      const stResult = compileGraph(graph, 'shadertoy');
+                      exportGlslSource(stResult, safeName, 'shadertoy');
+                    },
+                    'Downloaded Shadertoy-ready shader source.'
+                  )
+                }
+                className="flex items-center justify-center gap-1 rounded-lg border border-slate-400/20 bg-[#090d14] px-2.5 py-1.5 text-[11px] font-medium text-slate-200 transition hover:border-amber-400/40 hover:text-amber-200 disabled:opacity-45"
+              >
+                <Download className="h-3 w-3" />
+                Shadertoy
+              </button>
+            </div>
+          </div>
+
+          {/* 5. Project Graph Export & Import */}
+          <div className="flex flex-col justify-between gap-3 rounded-xl border border-slate-400/15 bg-[#121824] p-4 sm:col-span-2 sm:flex-row sm:items-center">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <FileJson className="h-4 w-4 text-rose-400" />
+                <h3 className="text-xs font-semibold text-slate-100">
+                  Project Graph (.shaderloom.json)
+                </h3>
+              </div>
+              <p className="text-[11px] text-slate-400">
+                Save your full editable node graph locally or import an existing project file.
+              </p>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json,.shaderloom.json"
+                className="hidden"
+                onChange={(e) => {
+                  handleImportFile(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex items-center gap-1.5 rounded-lg border border-slate-400/20 bg-[#090d14] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-300/40 hover:text-white"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                Import
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  runTask(
+                    'json',
+                    () => exportProjectJson(graph),
+                    'Saved .shaderloom.json project file.'
+                  )
+                }
+                className="flex items-center gap-1.5 rounded-lg border border-rose-400/35 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-200 transition hover:bg-rose-500/25"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Export JSON
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
