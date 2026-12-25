@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://github.com/eddgd357/shaderloom/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/eddgd357/shaderloom/ci.yml?branch=main&label=CI" alt="CI Status" /></a>
   <img src="https://img.shields.io/badge/version-2.0.0-38bdf8.svg" alt="Version: 2.0.0" />
-  <img src="https://img.shields.io/badge/license-MIT-34d399.svg" alt="License: MIT" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="License: MITNC-1.0" /></a>
   <img src="https://img.shields.io/badge/WebGL2-GLSL%20ES%203.00-38bdf8.svg" alt="WebGL2 GLSL ES 3.00" />
   <img src="https://img.shields.io/badge/TypeScript-5.7%2B-3178c6.svg" alt="TypeScript 5.7+" />
   <img src="https://img.shields.io/badge/Vite-6-a78bfa.svg" alt="Vite 6" />
@@ -272,4 +272,4 @@ For security disclosures, see [`SECURITY.md`](SECURITY.md).
 
 ## License
 
-Released under the [MIT License](LICENSE). Copyright (c) 2026 ShaderLoom Contributors.
+Released under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) (source-available: MIT-style permissive rights for everyone except Anthropic, PBC and its affiliates). Copyright (c) 2026 ShaderLoom Contributors.
