@@ -15,6 +15,7 @@ const SHORTCUT_GROUPS: Array<{
       { keys: ['Shift', 'Drag'], desc: 'Marquee box select multiple nodes' },
       { keys: ['Wheel'], desc: 'Zoom centered on cursor' },
       { keys: ['F'], desc: 'Fit entire shader graph in view' },
+      { keys: ['G'], desc: 'Open Preset Gallery' },
     ],
   },
   {
@@ -24,8 +25,10 @@ const SHORTCUT_GROUPS: Array<{
       { keys: ['Click Wire'], desc: 'Select connection to remove it' },
       { keys: ['Delete', 'Backspace'], desc: 'Delete selected nodes or wire' },
       { keys: ['Ctrl+D'], desc: 'Duplicate selected nodes & internal wires' },
+      { keys: ['Ctrl+G'], desc: 'Group selected nodes into a frame' },
       { keys: ['Ctrl+Z'], desc: 'Undo last edit' },
       { keys: ['Ctrl+Shift+Z', 'Ctrl+Y'], desc: 'Redo undone edit' },
+      { keys: ['3D Drag / Wheel'], desc: 'Orbit & zoom 3D preview camera' },
       { keys: ['Esc'], desc: 'Close modal or cancel wire drag' },
     ],
   },

@@ -4,10 +4,34 @@ export type NodeCategory =
   | 'inputs'
   | 'noise'
   | 'sdf'
+  | 'raymarch'
   | 'math'
   | 'color'
+  | 'audio'
   | 'effects'
   | 'output';
+
+export type PreviewMode = '2d' | 'sphere' | 'cube' | 'torus' | 'plane';
+
+export type EnvironmentPreset = 'studio' | 'sunset' | 'cyber' | 'obsidian';
+
+export interface AudioBands {
+  bass: number;
+  mid: number;
+  treble: number;
+  level: number;
+  bins: number[];
+}
+
+export interface NodeGroup {
+  id: string;
+  label: string;
+  color: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 
 export type PbrChannel = 'final' | 'albedo' | 'normal' | 'roughness' | 'height';
 
@@ -108,6 +132,15 @@ export interface ImageParamSpec {
   description?: string;
 }
 
+export interface CodeParamSpec {
+  id: string;
+  label: string;
+  type: 'code';
+  defaultValue: string;
+  placeholder?: string;
+  description?: string;
+}
+
 export type ParamSpec =
   | FloatParamSpec
   | IntParamSpec
@@ -117,7 +150,8 @@ export type ParamSpec =
   | SelectParamSpec
   | BooleanParamSpec
   | ColorRampParamSpec
-  | ImageParamSpec;
+  | ImageParamSpec
+  | CodeParamSpec;
 
 export interface PortSpec {
   id: string;
@@ -152,6 +186,7 @@ export interface NodeCodegenContext {
   varName: (outputId: string) => string;
   getPassSampler: (inputId: string) => string;
   target: CompileTarget;
+  markUsesAudio?: () => void;
 }
 
 export interface NodeCodegenResult {
@@ -206,12 +241,13 @@ export interface GraphEdge {
 }
 
 export interface ShaderGraph {
-  version: 1;
+  version: 1 | 2;
   id: string;
   name: string;
   description?: string;
   nodes: GraphNode[];
   edges: GraphEdge[];
+  groups?: NodeGroup[];
 }
 
 export interface CompileDiagnostic {
@@ -235,6 +271,7 @@ export interface RenderPassSpec {
   lineToNode: Record<number, string>;
   wrapMode: 'repeat' | 'clamp';
   channel?: PbrChannel;
+  usesAudio?: boolean;
 }
 
 export interface CompileStats {
@@ -297,15 +334,25 @@ export const CATEGORY_META: Record<
     accent: '#2dd4bf',
     description: 'Signed distance primitives, smooth booleans, and renderers',
   },
+  raymarch: {
+    label: '3D Raymarching',
+    accent: '#f472b6',
+    description: 'Real-time 3D volumetric sculptures, fractals, metaballs, and canyons',
+  },
   math: {
     label: 'Math & Vectors',
     accent: '#60a5fa',
-    description: 'Arithmetic, interpolation, trigonometry, and vector wiring',
+    description: 'Arithmetic, interpolation, trigonometry, custom GLSL, and vector wiring',
   },
   color: {
     label: 'Color & Blending',
     accent: '#fbbf24',
     description: 'Color ramps, cosine palettes, HSV grading, and blend modes',
+  },
+  audio: {
+    label: 'Audio Reactive',
+    accent: '#22d3ee',
+    description: 'Live WebAudio bass, mid, treble bands and reactive visualizers',
   },
   effects: {
     label: 'Effects & PBR',

@@ -5,6 +5,7 @@ import {
   Download,
   FileCode,
   FileJson,
+  Film,
   Layers,
   Loader2,
   Upload,
@@ -20,14 +21,18 @@ import {
   exportPngSnapshot,
   exportProjectJson,
   exportStandaloneHtml,
+  exportVideoRecording,
 } from '@/export/exportManager';
+import { isVideoRecordingSupported } from '@/export/videoExporter';
 import { useStudioStore } from '@/store/useStudioStore';
 
 interface ExportModalProps {
   engine: WebGL2Engine | null;
+  canvas?: HTMLCanvasElement | null;
 }
 
 const SIZES = [512, 1024, 2048] as const;
+const VIDEO_DURATIONS = [3, 5, 8] as const;
 const PBR_MAPS: Array<{ id: Exclude<PbrChannel, 'final'>; label: string }> = [
   { id: 'albedo', label: 'Albedo' },
   { id: 'normal', label: 'Normal' },
@@ -35,7 +40,7 @@ const PBR_MAPS: Array<{ id: Exclude<PbrChannel, 'final'>; label: string }> = [
   { id: 'height', label: 'Height' },
 ];
 
-export const ExportModal: React.FC<ExportModalProps> = ({ engine }) => {
+export const ExportModal: React.FC<ExportModalProps> = ({ engine, canvas = null }) => {
   const open = useStudioStore((s) => s.exportOpen);
   const setOpen = useStudioStore((s) => s.setExportOpen);
   const graph = useStudioStore((s) => s.graph);
@@ -46,10 +51,14 @@ export const ExportModal: React.FC<ExportModalProps> = ({ engine }) => {
 
   const [pngSize, setPngSize] = useState<number>(1024);
   const [pbrSize, setPbrSize] = useState<number>(1024);
+  const [videoDuration, setVideoDuration] = useState<number>(5);
+  const [videoProgress, setVideoProgress] = useState<number>(0);
   const [busyTask, setBusyTask] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   if (!open) return null;
+
+  const videoSupported = isVideoRecordingSupported();
 
   const safeName = (graph.name || 'shaderloom-material')
     .toLowerCase()
@@ -328,7 +337,93 @@ export const ExportModal: React.FC<ExportModalProps> = ({ engine }) => {
             </div>
           </div>
 
-          {/* 5. Project Graph Export & Import */}
+          {/* 5. Animated Video Loop (.webm) */}
+          <div className="flex flex-col justify-between gap-3 rounded-xl border border-slate-400/15 bg-[#121824] p-4 sm:col-span-2">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <Film className="h-4 w-4 text-cyan-400" />
+                  <h3 className="text-xs font-semibold text-slate-100">
+                    Animated Video Loop (.webm)
+                  </h3>
+                </div>
+                <p className="text-[11px] leading-relaxed text-slate-400">
+                  {videoSupported
+                    ? 'Record a real-time animated WebM clip directly from the live preview canvas.'
+                    : 'Video recording is not supported in this browser. Try Chrome, Edge, or Firefox.'}
+                </p>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-2">
+                <div className="flex items-center gap-1">
+                  {VIDEO_DURATIONS.map((sec) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      disabled={!videoSupported || busyTask !== null}
+                      onClick={() => setVideoDuration(sec)}
+                      className={`rounded-md border px-2 py-1 font-mono text-[10px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                        videoDuration === sec
+                          ? 'border-cyan-400/50 bg-cyan-500/20 text-cyan-200'
+                          : 'border-slate-400/15 bg-[#090d14] text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {sec}s
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={!videoSupported || !canvas || busyTask !== null}
+                  onClick={() => {
+                    if (!canvas) return;
+                    setVideoProgress(0);
+                    runTask(
+                      'video',
+                      async () => {
+                        await exportVideoRecording(
+                          canvas,
+                          safeName,
+                          videoDuration,
+                          (pct) => setVideoProgress(Math.max(0, Math.min(100, pct)))
+                        );
+                        setVideoProgress(0);
+                      },
+                      `Saved ${videoDuration}s WebM video loop.`
+                    );
+                  }}
+                  className="flex items-center justify-center gap-1.5 rounded-lg bg-cyan-500/20 px-3 py-1.5 text-xs font-medium text-cyan-200 ring-1 ring-cyan-400/40 transition hover:bg-cyan-500/30 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  {busyTask === 'video' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5" />
+                  )}
+                  {busyTask === 'video'
+                    ? `Recording ${Math.round(videoProgress)}%`
+                    : 'Record Video'}
+                </button>
+              </div>
+            </div>
+
+            {busyTask === 'video' && (
+              <div className="space-y-1">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#090d14]">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-fuchsia-500 transition-[width] duration-100"
+                    style={{ width: `${Math.round(videoProgress)}%` }}
+                  />
+                </div>
+                <div className="flex justify-between font-mono text-[10px] text-slate-400">
+                  <span>Capturing live frames...</span>
+                  <span>{Math.round(videoProgress)}%</span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 6. Project Graph Export & Import */}
           <div className="flex flex-col justify-between gap-3 rounded-xl border border-slate-400/15 bg-[#121824] p-4 sm:col-span-2 sm:flex-row sm:items-center">
             <div className="space-y-1">
               <div className="flex items-center gap-2">

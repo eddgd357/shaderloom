@@ -19,6 +19,7 @@ export const GLSL_LIB_DEPS: Record<string, string[]> = {
   cosinePalette: ['constants'],
   blendModes: [],
   pbrHelpers: ['constants', 'safeMath'],
+  raymarch3d: ['constants', 'safeMath'],
 };
 
 export const GLSL_LIB: Record<string, string> = {
@@ -337,6 +338,46 @@ vec3 sl_toneMapAces(vec3 x) {
 
 vec3 sl_toneMapReinhard(vec3 x) {
   return x / (x + vec3(1.0));
+}`,
+
+  // Note: `sl_rot2` is provided via the `safeMath` dependency to avoid duplicate declarations.
+  raymarch3d: `float sl_sdSphere3(vec3 p, float r) {
+  return length(p) - r;
+}
+
+float sl_sdBox3(vec3 p, vec3 b) {
+  vec3 q = abs(p) - b;
+  return length(max(q, vec3(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0);
+}
+
+float sl_sdTorus3(vec3 p, vec2 t) {
+  vec2 q = vec2(length(p.xz) - t.x, p.y);
+  return length(q) - t.y;
+}
+
+float sl_smin3(float a, float b, float k) {
+  float kk = max(k, 0.0001);
+  float h = clamp(0.5 + 0.5 * (b - a) / kk, 0.0, 1.0);
+  return mix(b, a, h) - kk * h * (1.0 - h);
+}
+
+vec3 sl_envSky(vec3 rd) {
+  vec3 d = sl_safeNormalize3(rd);
+  float h = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);
+  vec3 nadir = vec3(0.04, 0.05, 0.11);
+  vec3 horizon = vec3(0.24, 0.36, 0.58);
+  vec3 zenith = vec3(0.07, 0.14, 0.32);
+  vec3 sky = mix(nadir, horizon, smoothstep(0.18, 0.52, h));
+  sky = mix(sky, zenith, smoothstep(0.5, 0.96, h));
+  float horizonBand = exp(-abs(d.y) * 9.0);
+  sky += vec3(0.32, 0.42, 0.68) * horizonBand * 0.45;
+  vec3 sunDir = sl_safeNormalize3(vec3(0.55, 0.48, 0.68));
+  float sunDot = max(dot(d, sunDir), 0.0);
+  sky += vec3(1.0, 0.86, 0.68) * pow(sunDot, 48.0) * 1.15;
+  sky += vec3(0.45, 0.62, 1.0) * pow(sunDot, 6.0) * 0.25;
+  vec3 rimDir = sl_safeNormalize3(vec3(-0.72, 0.22, -0.65));
+  sky += vec3(0.95, 0.28, 0.72) * pow(max(dot(d, rimDir), 0.0), 12.0) * 0.35;
+  return sky;
 }`,
 };
 

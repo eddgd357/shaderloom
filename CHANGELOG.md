@@ -5,6 +5,38 @@ All notable changes to ShaderLoom are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-25
+
+### Added
+
+- **Interactive 3D PBR Material Preview**:
+  - Added procedural indexed mesh builders (`src/renderer/MeshGeometry.ts`) for `Sphere`, `Cube`, `Torus`, and `Plane` preview modes with tangents, normals, and seamless UVs.
+  - Added Cook-Torrance GGX PBR shader pipeline with tangent-space normal mapping, vertex height displacement, orbit/zoom camera, and 4 analytical HDRI-style lighting environments (`studio`, `sunset`, `cyber`, `obsidian`).
+- **Expanded Procedural Node Library (57 Nodes, 9 Categories)**:
+  - **3D Raymarching (`raymarch`, 5 nodes)**: `raymarchSphere`, `raymarchTorusKnot`, `raymarchFractal`, `raymarchTerrain`, and `raymarchMetaballs`.
+  - **Audio Reactive (`audio`, 3 nodes)**: `audioSpectrum`, `audioPulse`, and `audioWave` wired to live audio uniform bindings (`usesAudio`).
+  - **Custom GLSL (`math`)**: `customGlsl` node with `CodeParamSpec` inline editor and full line-to-node error diagnostics.
+- **8 New Built-In Presets (16 Total) & Preset Gallery**:
+  - Added `liquid-chrome-metaballs`, `menger-neon-fractal`, `alien-canyon`, `audio-cyber-pulse`, `audio-synthwave-eq`, `scifi-hex-armor-pbr`, `mossy-cobblestone-pbr`, and `stylized-water-caustics`.
+  - Added visual **Preset Gallery Modal** (`src/components/PresetGalleryModal.tsx`, shortcut `G`).
+- **Live 64×64 Inline Node Thumbnails & Node Groups**:
+  - Added `compileNodePreview()` in the compiler and single shared WebGL2 context `ThumbnailBaker` (`src/renderer/ThumbnailBaker.ts`) to bake per-node 64×64 previews without hitting browser context limits.
+  - Added **Node Groups** (`Ctrl+G`) persisted in schema v2 `.shaderloom.json` files (`groups?: NodeGroup[]`).
+- **WebAudio Reactive Engine**:
+  - Added `src/audio/AudioReactiveEngine.ts` supporting both live microphone FFT capture and a procedural synth/DSP fallback producing smoothed `bass`, `mid`, `treble`, `level`, and 12-bin `bins` signals.
+- **WebM Video Loop Exporter**:
+  - Added `src/export/videoExporter.ts` using `canvas.captureStream()` and `MediaRecorder` with automatic VP9/VP8 codec fallback.
+- **Headless CLI v2.0.0 & Benchmarking**:
+  - Bumped CLI banner to `2.0.0`.
+  - Added `benchmark <file.shaderloom.json> [--iterations <n>] [--target webgl2|shadertoy] [--json]` with 2 warmup runs and high-resolution `process.hrtime.bigint()` timing reporting `minMs`, `avgMs`, `p50Ms`, `p95Ms`, `maxMs`, `compilesPerSec`, `activeNodes`, `passCount`, and `uniformCount`.
+
+- **Automated Test Suite**:
+  - Expanded Vitest suite to **121 tests across 7 suites** (adding `tests/mesh-geometry.test.ts`, `compileNodePreview`, `usesAudio`, `customGlsl`, `groups` serialization, 16-preset checks, and CLI `benchmark` coverage).
+
+### Changed
+
+- Updated documentation (`README.md`, `docs/ARCHITECTURE.md`, `docs/NODE_REFERENCE.md`) for v2.0.0 capabilities, 57 nodes, 16 presets, 3D PBR preview, thumbnails, audio engine, WebM export, and CLI benchmarking.
+
 ## [1.0.0] - 2026-12-25
 
 ### Added

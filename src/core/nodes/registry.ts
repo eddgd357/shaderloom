@@ -2,8 +2,11 @@ import type { GraphNode, NodeCategory, NodeDefinition } from '../types';
 import { INPUT_NODES } from './inputs';
 import { NOISE_NODES } from './noise';
 import { SDF_NODES } from './sdf';
+import { RAYMARCH_NODES } from './raymarch';
 import { MATH_NODES } from './math';
+import { CUSTOM_NODES } from './custom';
 import { COLOR_NODES } from './color';
+import { AUDIO_NODES } from './audio';
 import { EFFECT_NODES } from './effects';
 import { OUTPUT_NODES } from './output';
 
@@ -11,8 +14,11 @@ const ALL_DEFINITIONS: NodeDefinition[] = [
   ...INPUT_NODES,
   ...NOISE_NODES,
   ...SDF_NODES,
+  ...RAYMARCH_NODES,
   ...MATH_NODES,
+  ...CUSTOM_NODES,
   ...COLOR_NODES,
+  ...AUDIO_NODES,
   ...EFFECT_NODES,
   ...OUTPUT_NODES,
 ];

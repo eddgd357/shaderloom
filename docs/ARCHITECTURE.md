@@ -1,6 +1,6 @@
-# ShaderLoom Architecture
+# ShaderLoom v2.0 Architecture
 
-ShaderLoom is engineered around a strict separation between its **pure headless core**, its **WebGL2 rendering and export engine**, and its **React studio shell**. The core compiler has zero DOM, WebGL, or React imports, allowing identical compilation behavior in the browser studio, automated Vitest suites, and the standalone Node.js CLI.
+ShaderLoom is engineered around a strict separation between its **pure headless core**, its **WebGL2 rendering, thumbnail, audio, and export engines**, and its **React studio shell**. The core compiler has zero DOM, WebGL, or React imports, allowing identical compilation behavior in the browser studio, automated Vitest suites, and the standalone Node.js CLI.
 
 ---
 
@@ -8,26 +8,30 @@ ShaderLoom is engineered around a strict separation between its **pure headless 
 
 ```mermaid
 flowchart LR
-    A["ShaderGraph JSON (v1)"] --> B["Deserialization & Schema Validation"]
+    A["ShaderGraph JSON (v1 / v2)"] --> B["Deserialization & Schema Validation"]
     B --> C["DAG Check & Cycle Detection"]
     C --> D["Backward Dead-Node Elimination"]
     D --> E["Multi-Pass FBO Partitioner"]
     E --> F["GLSL Codegen (WebGL2 / Shadertoy)"]
     F --> G["RenderPassSpec[] + lineToNode Map"]
-    G --> H["WebGL2 Engine (Ping-Pong FBOs)"]
-    G --> I["Code Inspector & CLI Output"]
-    H --> J["Viewport / PNG Bake / 4-Map PBR ZIP"]
+    G --> H["WebGL2 Engine (2D FBOs + 3D PBR Mesh)"]
+    G --> I["Code Inspector & CLI (compile / benchmark)"]
+    G --> T["compileNodePreview() -> ThumbnailBaker (64x64)"]
+    AU["AudioReactiveEngine (Synth / Mic)"] --> H
+    H --> J["Viewport / PNG / WebM / 4-Map PBR ZIP / HTML"]
 ```
 
 The central output of compilation is `CompileResult` (defined in `src/core/types.ts`), containing:
 
 - `ok`: `true` when zero `error`-severity diagnostics exist.
 - `target`: `'webgl2'` or `'shadertoy'`.
-- `passes`: ordered `RenderPassSpec[]` executed sequentially from index `0` to `n - 1`.
+- `passes`: ordered `RenderPassSpec[]` executed sequentially from index `0` to `n - 1`. Each pass may set `usesAudio?: boolean` when an audio-reactive node is active inside that pass.
 - `combinedSource`: human-readable concatenated shader source for inspection and export.
 - `diagnostics`: typed errors/warnings optionally tagged with `nodeId`, `edgeId`, and `line`.
 - `stats`: `totalNodes`, `activeNodes`, `passCount`, and `uniformCount`.
 - `pbrOutputs`: map of connected auxiliary PBR channels (`albedo`, `normal`, `roughness`, `height`) to the `RenderPassSpec` index that renders them.
+
+Schema v2 extends `ShaderGraph` with optional `groups?: NodeGroup[]` (labeled, color-coded visual frames serialized alongside nodes and edges) while remaining backward-compatible with v1 graphs.
 
 ---
 
@@ -48,7 +52,7 @@ Large procedural graphs often contain disconnected experiments, helper branches,
 
 - Only nodes reachable by traversing incoming edges backward from the Output node are marked **active**.
 - Unreachable nodes are skipped during GLSL emission, helper injection, uniform collection, and pass scheduling.
-- `CompileStats.totalNodes` vs. `CompileStats.activeNodes` surfaces the exact pruning count in both the studio and `shaderloom inspect`.
+- `CompileStats.totalNodes` vs. `CompileStats.activeNodes` surfaces the exact pruning count in both the studio, `shaderloom inspect`, and `shaderloom benchmark`.
 
 This keeps GPU shaders lean, prevents unused uniforms from inflating program state, and ensures dead scratch nodes never trigger spurious shader errors.
 
@@ -82,82 +86,111 @@ A node sets `requiresPass: true` and implements `emitPassShader(ctx)` in its `No
 2. The `requiresPass` node executes in its own subsequent `RenderPassSpec`, reading upstream buffers through generated sampler uniforms (`u_pass_0`, `u_pass_1`, ...) mapped via `pass.inputPasses`.
 3. Each pass specifies its own `wrapMode` (`'repeat'` for tileable noise/normals so seamless edges wrap cleanly across UV boundaries, `'clamp'` for screen-space bloom/aberration/CRT effects to prevent edge bleed).
 4. **PBR Auxiliary Passes**: If the Output node has any of `albedo`, `normal`, `roughness`, or `height` connected, the compiler emits dedicated offscreen pass specs tagged with `channel: 'albedo' | 'normal' | 'roughness' | 'height'` and records their indices in `result.pbrOutputs`.
-   - When previewing a specific PBR channel in the studio, the engine displays that pass directly.
+   - When previewing a specific PBR channel in 2D, the engine displays that pass directly.
+   - In 3D PBR preview modes, those rendered offscreen textures bind directly to the physically based mesh material shader.
    - During 4-map PBR baking, every connected channel renders cleanly into its target buffer at the chosen export resolution.
 
 ### On-Demand GLSL Helper Injection
 
-Reusable GLSL utilities (hash functions, 2D/3D noise, FBM loops, SDF primitives, HSV conversions) live in `src/core/nodes/glslLib.ts` indexed by string keys. Each active node declares its `helperKeys`; the compiler deduplicates and emits **only** the helpers actually required by that pass.
+Reusable GLSL utilities (hash functions, 2D/3D noise, FBM loops, SDF primitives, 3D raymarching primitives, HSV conversions) live in `src/core/nodes/glslLib.ts` indexed by string keys. Each active node declares its `helperKeys`; the compiler deduplicates and emits **only** the helpers actually required by that pass.
 
 ---
 
-## 6. Line-to-Node Error Mapping
+## 6. Line-to-Node Error Mapping & Dual Targets
 
 Raw WebGL2 `gl.getShaderInfoLog()` messages report 1-indexed line numbers inside the compiled fragment shader string—meaningless to an artist editing a node graph.
 
 As the compiler appends lines for each node's declarations and emitted statements into a pass's `fragmentSource`, it populates `pass.lineToNode: Record<number, string>` mapping each 1-indexed GLSL line number to its originating `GraphNode.id`.
 
 - When the WebGL2 engine detects a shader compile error, it matches driver log lines via `/ERROR:\s*\d+:(\d+):/gi` (and warnings via `/WARNING:\s*\d+:(\d+):/gi`), looks up `pass.lineToNode[lineNum] ?? pass.nodeId`, and attaches a `CompileDiagnostic` pointing straight to the responsible node.
-- The Studio Code Inspector uses the exact same map to highlight diagnostics inline alongside the generated GLSL.
+- The Studio Code Inspector uses the exact same map to highlight diagnostics inline alongside the generated GLSL—including user-authored lines inside `customGlsl` nodes.
 
 ### Dual Compilation Targets
 
-- **`webgl2` (GLSL ES 3.00)**: Emits `#version 300 es`, `precision highp float;`, standard uniforms (`uTime`, `uResolution`, `uMouse`, plus per-node uniforms—booleans are lowered to `int` `0`/`1`, while `select` and `colorRamp` compile inline), `in vec2 vUv;`, and `out vec4 fragColor;`.
+- **`webgl2` (GLSL ES 3.00)**: Emits `#version 300 es`, `precision highp float;`, standard uniforms (`uTime`, `uResolution`, `uMouse`, optional audio uniforms `uAudioBass`, `uAudioMid`, `uAudioTreble`, `uAudioLevel`, `uAudioSpectrum`, plus per-node uniforms—booleans lower to `int` `0`/`1`, while `select`, `colorRamp`, and `code` compile inline), `in vec2 vUv;`, and `out vec4 fragColor;`.
 - **`shadertoy`**: Adapts entry signatures to `void mainImage(out vec4 fragColor, in vec2 fragCoord)` using `iTime`, `iResolution`, and `iMouse`, emits constant parameter declarations inline (`const float`/`int`/`vec2`/`vec3`), and labels multi-pass stages as `Buffer A`–`Buffer D` feeding the final `Image` pass.
 
 ---
 
-## 7. WebGL2 Engine Lifecycle
+## 7. WebGL2 Engine Lifecycle & 3D PBR Material Preview
 
-The rendering engine (`src/renderer/WebGL2Engine.ts`) encapsulates all WebGL2 state outside React:
+The rendering engine (`src/renderer/WebGL2Engine.ts`) encapsulates all WebGL2 state outside React and supports both **2D fullscreen rendering** and **interactive 3D PBR material preview**:
 
-1. **Initialization**: Creates a WebGL2 context, compiles a shared 3-vertex full-screen triangle vertex shader (`vec2((gl_VertexID << 1) & 2, gl_VertexID & 2)` — zero vertex buffer allocation overhead), and sets up default texture bindings.
-2. **Program & Uniform Caching**: Each `RenderPassSpec` compiles into a linked `WebGLProgram` with cached locations for built-in uniforms (`uTime`, `uResolution`, `uMouse`, `uFrame`), upstream pass samplers (`passSamplers`), and per-node parameter uniforms.
-   - **Topology changes** (adding/removing/rewiring nodes) trigger recompilation and rebuild pass programs.
-   - **Parameter edits** (dragging sliders, picking colors, toggling options) update cached uniforms in place on the next frame with zero shader recompilation stall.
-3. **Offscreen FBO Pool & Passthrough Blit**: Allocates `FramebufferTarget` objects (`framebuffer`, `texture`, `width`, `height`, `wrapMode`) per intermediate pass, resized automatically on viewport dimension changes. Wrap parameters (`gl.REPEAT` vs. `gl.CLAMP_TO_EDGE`) are applied per `pass.wrapMode`. Whenever the currently displayed pass is also sampled by a downstream pass (e.g., previewing `normal` or `height`), the engine presents it via a lightweight fullscreen passthrough shader (`BLIT_FRAGMENT_SHADER`) rather than `gl.blitFramebuffer`, avoiding multisampled or format-mismatched default backbuffer rejections across WebGL2 drivers.
-4. **Texture Uploads**: Image inputs (`HTMLImageElement`, `ImageBitmap`, or `HTMLCanvasElement`) upload into WebGL textures after checking readiness (`complete && naturalWidth > 0`) and are disposed cleanly on replacement or teardown.
-5. **Telemetry & Context Loss**: Emits throttled telemetry snapshots (`fps`, `frameMs`, `width`, `height`) every 500 ms with delta clamping (`MAX_DELTA_SECONDS = 0.25`). Listens to `webglcontextlost` and `webglcontextrestored` to pause rendering safely and rebuild GPU resources once the browser restores the context.
-6. **Disposal**: Deletes programs, framebuffers, textures, and VAO resources explicitly on unmount so hot reloads and test runs never leak GPU memory.
+### 2D Multi-Pass Pipeline
 
----
+1. **Initialization**: Creates a WebGL2 context, compiles a shared 3-vertex full-screen triangle vertex shader (`vec2((gl_VertexID << 1) & 2, gl_VertexID & 2)` — zero VBO overhead), and sets up default textures.
+2. **Program & Uniform Caching**: Each `RenderPassSpec` compiles into a linked `WebGLProgram` with cached locations for built-in uniforms (`uTime`, `uResolution`, `uMouse`, audio bands/spectrum), upstream pass samplers, and per-node parameter uniforms. Topology edits recompile programs; slider drags update uniforms in place without recompiling.
+3. **Offscreen FBO Pool & Passthrough Blit**: Allocates `FramebufferTarget` objects per intermediate pass, resizing automatically with the viewport and applying `gl.REPEAT` vs. `gl.CLAMP_TO_EDGE` per `pass.wrapMode`. Displayed passes that also feed downstream passes present via a lightweight fullscreen passthrough shader to avoid driver-specific `gl.blitFramebuffer` incompatibilities.
+4. **Texture Uploads, Telemetry & Context Loss**: Uploads image inputs safely after load, emits throttled telemetry (`fps`, `frameMs`, `width`, `height`) with clamped deltas, handles `webglcontextlost` / `webglcontextrestored`, and explicitly frees all GPU objects on disposal.
 
-## 8. Offscreen PBR Baking & Vertical Pixel Flip
+### 3D PBR Preview Pipeline
 
-WebGL framebuffers store row `0` at the **bottom** edge of the image (`(0, 0)` is bottom-left in OpenGL/WebGL convention), whereas HTML Canvas, PNG encoders, and game-engine texture coordinates place row `0` at the **top** edge.
+When `PreviewMode` is set to `'sphere'`, `'cube'`, `'torus'`, or `'plane'`, the engine switches from fullscreen passthrough presentation to a lit 3D preview pass:
 
-When baking a frame or PBR map at arbitrary resolution (e.g., `512×512`, `1024×1024`, or `2048×2048`):
-
-1. Resize temporary bake FBOs to `(exportWidth, exportHeight)` and execute all passes up to the target pass (`final`, `albedo`, `normal`, `roughness`, or `height`).
-2. Read pixels into a `Uint8Array` via `gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, buffer)`.
-3. Flip rows vertically in memory—swapping row `y` with row `(height - 1 - y)` across `width * 4` bytes per scanline—before writing into an `ImageData` on an offscreen 2D `<canvas>` and calling `toBlob('image/png')`.
-4. Restore the live viewport FBO dimensions immediately afterward so the interactive canvas never flickers.
-
-For PBR materials, `src/export/exportManager.ts` bakes `<name>_final.png` alongside every connected channel (`<name>_albedo.png`, `<name>_normal.png`, `<name>_roughness.png`, `<name>_height.png`) plus a JSON manifest inside the archive.
+1. **Procedural Mesh Geometry (`src/renderer/MeshGeometry.ts`)**: Generates indexed vertex buffers (`position`, `normal`, `tangent`, `uv`) for smooth UV-mapped **Sphere**, beveled/flat-faced **Cube**, seamless **Torus**, and subdivided **Plane** meshes so tangent-space normal maps and vertex displacement operate identically across all four primitives.
+2. **Height Displacement**: Samples the compiled `height` FBO inside the vertex shader along the surface vertex normal scaled by the studio displacement control, giving silhouette depth to stone, armor, and cobblestone materials.
+3. **Cook-Torrance GGX Shading**: Evaluates physically based microfacet specular and diffuse lighting in the fragment shader:
+   - **Normal Distribution (`D`)**: Trowbridge-Reitz GGX.
+   - **Geometry Visibility (`G`)**: Smith-Schlick approximation.
+   - **Fresnel (`F`)**: Schlick approximation interpolated by metallic factor.
+   - **Tangent-Space Normal Mapping**: Transforms the sampled `normal` pass texture through the interpolated `TBN` matrix built from vertex tangents, bitangents, and normals.
+   - **Roughness & Fallback Channels**: Consumes connected `albedo`, `normal`, `roughness`, and `height` FBOs directly; when optional PBR ports are unconnected, gracefully falls back to the main `color` frame and neutral surface defaults.
+4. **Procedural HDRI-Style Environments**: Computes spherical/dome ambient and specular environment reflections analytically across 4 `EnvironmentPreset` moods—`'studio'`, `'sunset'`, `'cyber'`, and `'obsidian'`—eliminating external `.hdr` asset downloads so the studio stays 100% local-first.
+5. **Orbit Camera**: Interactive pointer drag orbits azimuth/elevation smoothly and scroll wheel zooms camera distance, with optional turntable auto-rotation.
 
 ---
 
-## 9. Zero-Dependency CRC32 ZIP Writer
+## 8. Shared Single-Context `ThumbnailBaker` & `compileNodePreview()`
 
-To bundle the 4 baked PBR PNG maps into a single downloadable `.zip` archive without pulling in external archiving dependencies, `src/export/zipWriter.ts` implements a minimal **PKZIP store-mode (method `0`)** writer (`createZip(entries: ZipEntry[]): Uint8Array`):
+Rendering live previews on dozens of graph cards with one WebGL context per card quickly hits browser context limits (typically 8–16 active contexts). ShaderLoom avoids this entirely with a **two-part inline preview pipeline**:
 
-- PNG files are already deflate-compressed, so store mode avoids wasted CPU compression time while maintaining universal compatibility across Windows Explorer, macOS Archive Utility, Blender, Unity, and Unreal Engine.
-- For each file entry (`{ name, data: Uint8Array }`), `crc32()` computes an IEEE 802.3 **CRC-32** checksum using a precomputed 256-entry lookup table (`0xEDB88320` polynomial).
-- Marks filenames with the UTF-8 general-purpose bit flag (`0x0800`), sets `VERSION_NEEDED = 20`, writes DOS timestamps, and emits the exact binary layout using little-endian `DataView` writes (supporting up to 65,535 entries):
-  1. **Local File Header** (`0x04034B50`) + UTF-8 filename + raw PNG bytes.
-  2. **Central Directory File Header** (`0x02014B50`) per entry with CRC-32, sizes, and local header byte offset.
-  3. **End of Central Directory Record** (`0x06054B50`) pointing to the central directory offset and total byte size.
-
-The resulting `Uint8Array` is wrapped directly into a downloadable `Blob` with MIME type `application/zip`.
+1. **`compileNodePreview()` (Core Compiler)**: Generates a lightweight, self-contained single-pass fragment shader targeting a single node (and its upstream dependencies, or default inputs when disconnected) without mutating the primary `mainOutput` graph compilation.
+2. **`ThumbnailBaker` (`src/renderer/ThumbnailBaker.ts`)**: Owns **one shared offscreen WebGL2 context** sized at `64×64` pixels.
+   - Compiles and caches preview programs keyed by generated shader hash, evicting stale entries when graphs change.
+   - Bakes queued dirty nodes asynchronously/incrementally using a fullscreen triangle draw into the single `64×64` framebuffer, reads pixels or draws to a 2D target canvas / image URL (`toDataURL` or `ImageBitmap`), and publishes compact thumbnails to `NodeCard` components.
+   - Supports clean teardown on unmount and handles WebGL context loss gracefully without affecting the main studio viewport.
 
 ---
 
-## 10. Standalone HTML Packaging
+## 9. `AudioReactiveEngine` (WebAudio Synth & Microphone DSP)
 
-`src/export/htmlExporter.ts` exports a shader as a single self-contained `.html` document containing:
+`src/audio/AudioReactiveEngine.ts` decouples audio capture and spectral analysis from React and WebGL2:
 
-- A minimal responsive full-viewport `<canvas>` styled with dark neutral background.
-- An embedded WebGL2 bootstrapper with the exact full-screen triangle shader, serialized pass graph (`passes[]` with fragment sources, `inputPasses`, `wrapMode`, and initial uniform values), and a `requestAnimationFrame` render loop supporting `uTime`, `uResolution`, and pointer-driven `uMouse`.
-- Safe escaping of shader metadata (`escapeHtml()` on the title) and inline JSON serialization (`<` escaped as `\u003c`, plus `\u2028` / `\u2029` line-separator escaping) to prevent premature `</script>` termination or HTML injection when embedding untrusted graph metadata.
+- **Input Modes**: Supports a **live microphone** stream (`navigator.mediaDevices.getUserMedia`) routed through `AudioContext` + `AnalyserNode`, as well as a **built-in procedural WebAudio synth / deterministic DSP fallback** so audio-reactive presets animate vividly out of the box even without a microphone or prior user gesture (or in headless/muted environments).
+- **Band Extraction & Smoothing**: Aggregates FFT bins into normalized `AudioBands`:
+  - `bass` (low-frequency energy)
+  - `mid` (mid-range presence)
+  - `treble` (high-frequency shimmer)
+  - `level` (overall RMS/energy envelope)
+  - `bins` (normalized 64-bin spectrum uploaded to a `64×1` 1D-style `R8`/`RGBA` WebGL2 texture uniform `uAudioSpectrum`)
+- **Zero-Allocation Hot Loop**: Updates existing float buffers and applies exponential attack/release smoothing per animation frame only when active passes declare `usesAudio: true`.
 
-The exported file opens directly from disk (`file://`) in any modern WebGL2 browser with zero external scripts, stylesheets, or network calls.
+---
+
+## 10. Offscreen PBR Baking, WebM Video Recorder & Exports
+
+### Vertical Pixel Flip for PNG Baking
+
+WebGL framebuffers store row `0` at the **bottom** edge, whereas HTML Canvas, PNG encoders, and game engines place row `0` at the **top** edge. When baking at arbitrary resolution (e.g., `512×512`, `1024×1024`, or `2048×2048`):
+
+1. Resize temporary bake FBOs to `(exportWidth, exportHeight)` and execute passes up to the target channel.
+2. Read pixels via `gl.readPixels(..., gl.RGBA, gl.UNSIGNED_BYTE, buffer)`.
+3. Swap scanlines vertically in memory (`y` ↔ `height - 1 - y`) before writing to an offscreen `<canvas>` and calling `toBlob('image/png')`.
+4. Restore live viewport FBO dimensions immediately afterward.
+
+For PBR materials, `src/export/exportManager.ts` bundles `<name>_final.png` alongside every connected channel (`albedo`, `normal`, `roughness`, `height`) and a JSON manifest.
+
+### WebM Video Loop Exporter (`src/export/videoExporter.ts`)
+
+Captures smooth real-time shader animations directly from the WebGL2 viewport canvas:
+
+- Uses `canvas.captureStream(fps)` piped into the browser's `MediaRecorder` API with codec fallback selection (`video/webm;codecs=vp9` → `video/webm;codecs=vp8` → `video/webm`).
+- Tracks elapsed capture duration and progress callbacks, stops cleanly once the requested loop length completes, assembles recorded chunks into a `video/webm` `Blob`, and handles unsupported-codec or aborted-capture states gracefully.
+
+### Zero-Dependency CRC32 ZIP Writer (`src/export/zipWriter.ts`)
+
+Bundles baked PBR PNG maps into a downloadable `.zip` archive using a minimal **PKZIP store-mode (method `0`)** writer (`createZip(entries: ZipEntry[]): Uint8Array`)—since PNGs are already compressed, store mode avoids redundant CPU deflate work while maintaining universal compatibility with Blender, Unity, Unreal Engine, macOS Archive Utility, and Windows Explorer. Computes IEEE 802.3 CRC-32 checksums via a 256-entry lookup table (`0xEDB88320`), sets the UTF-8 flag (`0x0800`), writes DOS timestamps, and emits Local File Headers, Central Directory File Headers, and End of Central Directory records in little-endian layout.
+
+### Standalone HTML Packaging (`src/export/htmlExporter.ts`)
+
+Exports a single self-contained `.html` document containing a responsive full-viewport `<canvas>`, an embedded WebGL2 bootstrapper with serialized `RenderPassSpec[]` data, and a `requestAnimationFrame` loop supporting `uTime`, `uResolution`, and pointer-driven `uMouse`. Metadata and serialized JSON are safely escaped (`escapeHtml()`, `<` → `\u003c`, line separator escapes) to prevent script breakouts or HTML injection when opened offline via `file://`.

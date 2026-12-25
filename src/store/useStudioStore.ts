@@ -1,11 +1,15 @@
 import { create } from 'zustand';
 import type {
+  AudioBands,
   CompileDiagnostic,
   CompileResult,
   CompileTarget,
+  EnvironmentPreset,
   GraphEdge,
   GraphNode,
+  NodeGroup,
   PbrChannel,
+  PreviewMode,
   ShaderGraph,
   TelemetryStats,
 } from '@/core/types';
@@ -47,6 +51,14 @@ export type InspectorTab = 'params' | 'code' | 'diagnostics';
 
 const NODE_WIDTH = 228;
 const NODE_EST_HEIGHT = 156;
+const GROUP_COLORS = ['#38bdf8', '#a78bfa', '#34d399', '#fbbf24', '#fb7185', '#22d3ee'];
+const EMPTY_AUDIO_BANDS: AudioBands = {
+  bass: 0,
+  mid: 0,
+  treble: 0,
+  level: 0,
+  bins: new Array(12).fill(0),
+};
 
 let toastCounter = 0;
 let edgeCounter = 0;
@@ -67,6 +79,7 @@ function cloneGraph(graph: ShaderGraph): ShaderGraph {
       params: structuredClone(n.params),
     })),
     edges: graph.edges.map((e) => ({ ...e })),
+    groups: graph.groups ? graph.groups.map((g) => ({ ...g })) : undefined,
   };
 }
 
@@ -286,6 +299,17 @@ export interface StudioState {
   contextLost: boolean;
   canvasSize: { width: number; height: number };
 
+  // v2.0 Studio state
+  previewMode: PreviewMode;
+  environment: EnvironmentPreset;
+  autoRotate: boolean;
+  displacementScale: number;
+  audioMode: 'off' | 'synth' | 'mic';
+  audioBands: AudioBands;
+  thumbnailsEnabled: boolean;
+  nodeThumbnails: Record<string, string>;
+  galleryOpen: boolean;
+
   // Actions
   loadPreset: (id: string) => void;
   importGraph: (graph: ShaderGraph, label?: string) => void;
@@ -336,6 +360,27 @@ export interface StudioState {
   clearImage: (nodeId: string) => void;
   refreshShadertoySource: () => string;
   getSerializedGraph: () => string;
+
+  // v2.0 Studio actions
+  setPreviewMode: (m: PreviewMode) => void;
+  setEnvironment: (e: EnvironmentPreset) => void;
+  setAutoRotate: (b: boolean) => void;
+  setDisplacementScale: (n: number) => void;
+  setAudioMode: (m: 'off' | 'synth' | 'mic') => void;
+  setAudioBands: (b: AudioBands) => void;
+  setThumbnailsEnabled: (b: boolean) => void;
+  setNodeThumbnails: (map: Record<string, string>) => void;
+  setGalleryOpen: (o: boolean) => void;
+  createGroupFromSelection: () => void;
+  updateGroup: (id: string, patch: Partial<Omit<NodeGroup, 'id'>>) => void;
+  deleteGroup: (id: string) => void;
+  moveGroup: (
+    id: string,
+    dx: number,
+    dy: number,
+    containedNodeIds?: string[],
+    commitHistory?: boolean
+  ) => void;
 }
 
 export const useStudioStore = create<StudioState>((set, get) => ({
@@ -363,6 +408,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   uploadedImages: {},
   contextLost: false,
   canvasSize: { width: 840, height: 740 },
+  previewMode: '2d',
+  environment: 'studio',
+  autoRotate: true,
+  displacementScale: 0.08,
+  audioMode: 'off',
+  audioBands: EMPTY_AUDIO_BANDS,
+  thumbnailsEnabled: true,
+  nodeThumbnails: {},
+  galleryOpen: false,
 
   loadPreset: (id) => {
     const preset = getPresetById(id);
@@ -390,6 +444,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       activeChannel: 'final',
       viewport,
       uploadedImages: {},
+      nodeThumbnails: {},
     });
     get().addToast(`Loaded preset: ${preset.name}`, 'info');
   },
@@ -414,6 +469,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       activePresetId: null,
       activeChannel: 'final',
       viewport,
+      nodeThumbnails: {},
     });
     get().addToast(`Imported graph: ${label ?? nextGraph.name}`, 'success');
   },
@@ -950,4 +1006,156 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   getSerializedGraph: () => serializeGraph(get().graph),
+
+  setPreviewMode: (previewMode) => {
+    const { activeChannel } = get();
+    if (previewMode !== '2d' && activeChannel !== 'final') {
+      set({ previewMode, activeChannel: 'final' });
+      return;
+    }
+    set({ previewMode });
+  },
+
+  setEnvironment: (environment) => set({ environment }),
+  setAutoRotate: (autoRotate) => set({ autoRotate }),
+  setDisplacementScale: (displacementScale) =>
+    set({ displacementScale: Math.max(0, Math.min(0.4, displacementScale)) }),
+  setAudioMode: (audioMode) =>
+    set(
+      audioMode === 'off'
+        ? { audioMode, audioBands: EMPTY_AUDIO_BANDS }
+        : { audioMode }
+    ),
+  setAudioBands: (audioBands) => set({ audioBands }),
+  setThumbnailsEnabled: (thumbnailsEnabled) => set({ thumbnailsEnabled }),
+  setNodeThumbnails: (nodeThumbnails) => set({ nodeThumbnails }),
+  setGalleryOpen: (galleryOpen) => set({ galleryOpen }),
+
+  createGroupFromSelection: () => {
+    const { graph, selectedNodeIds, history, thumbnailsEnabled } = get();
+    if (selectedNodeIds.length < 2) {
+      get().addToast('Select 2 or more nodes to create a group.', 'warning');
+      return;
+    }
+    const selectedSet = new Set(selectedNodeIds);
+    const selectedNodes = graph.nodes.filter((n) => selectedSet.has(n.id));
+    if (selectedNodes.length < 2) {
+      get().addToast('Select 2 or more nodes to create a group.', 'warning');
+      return;
+    }
+
+    const estHeight = thumbnailsEnabled ? 226 : NODE_EST_HEIGHT;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const n of selectedNodes) {
+      minX = Math.min(minX, n.position.x);
+      minY = Math.min(minY, n.position.y);
+      maxX = Math.max(maxX, n.position.x + NODE_WIDTH);
+      maxY = Math.max(maxY, n.position.y + estHeight);
+    }
+
+    const existing = graph.groups ?? [];
+    const padX = 28;
+    const padTop = 46;
+    const padBottom = 26;
+    const group: NodeGroup = {
+      id: makeId('group'),
+      label: `Group ${existing.length + 1}`,
+      color: GROUP_COLORS[existing.length % GROUP_COLORS.length],
+      x: Math.round(minX - padX),
+      y: Math.round(minY - padTop),
+      width: Math.round(maxX - minX + padX * 2),
+      height: Math.round(maxY - minY + padTop + padBottom),
+    };
+
+    const nextGraph: ShaderGraph = {
+      ...graph,
+      groups: [...existing, group],
+    };
+    set({
+      graph: nextGraph,
+      history: pushHistory(history, nextGraph),
+      activePresetId: null,
+    });
+    get().addToast(`Created ${group.label}`, 'success');
+  },
+
+  updateGroup: (id, patch) => {
+    const { graph, history } = get();
+    const existing = graph.groups ?? [];
+    if (!existing.some((g) => g.id === id)) return;
+    const nextGroups = existing.map((g) => (g.id === id ? { ...g, ...patch } : g));
+    const nextGraph: ShaderGraph = { ...graph, groups: nextGroups };
+    set({
+      graph: nextGraph,
+      history: pushHistory(history, nextGraph),
+      activePresetId: null,
+    });
+  },
+
+  deleteGroup: (id) => {
+    const { graph, history } = get();
+    const existing = graph.groups ?? [];
+    const nextGroups = existing.filter((g) => g.id !== id);
+    if (nextGroups.length === existing.length) return;
+    const nextGraph: ShaderGraph = { ...graph, groups: nextGroups };
+    set({
+      graph: nextGraph,
+      history: pushHistory(history, nextGraph),
+      activePresetId: null,
+    });
+  },
+
+  moveGroup: (id, dx, dy, containedNodeIds, commitHistory = false) => {
+    const { graph, history } = get();
+    const existing = graph.groups ?? [];
+    const target = existing.find((g) => g.id === id);
+    if (!target) return;
+
+    if (dx === 0 && dy === 0) {
+      if (commitHistory) {
+        set({ history: pushHistory(history, graph) });
+      }
+      return;
+    }
+
+    const insideSet = containedNodeIds
+      ? new Set(containedNodeIds)
+      : new Set(
+          graph.nodes
+            .filter((n) => {
+              const cx = n.position.x + NODE_WIDTH * 0.5;
+              const cy = n.position.y + 84;
+              return (
+                cx >= target.x &&
+                cx <= target.x + target.width &&
+                cy >= target.y &&
+                cy <= target.y + target.height
+              );
+            })
+            .map((n) => n.id)
+        );
+
+    const nextGroups = existing.map((g) =>
+      g.id === id ? { ...g, x: g.x + dx, y: g.y + dy } : g
+    );
+    const nextNodes = graph.nodes.map((n) =>
+      insideSet.has(n.id)
+        ? { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } }
+        : n
+    );
+
+    const nextGraph: ShaderGraph = {
+      ...graph,
+      groups: nextGroups,
+      nodes: nextNodes,
+    };
+    set({
+      graph: nextGraph,
+      history: commitHistory ? pushHistory(history, nextGraph) : history,
+      activePresetId: null,
+    });
+  },
 }));

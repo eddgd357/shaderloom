@@ -16,6 +16,8 @@ interface NodeCardProps {
   selected: boolean;
   diagnosticSeverity: 'error' | 'warning' | null;
   focusedPulse: boolean;
+  thumbnailsEnabled?: boolean;
+  thumbnailUrl?: string;
   connectedInputPorts: Set<string>;
   connectedOutputPorts: Set<string>;
   activeDragSide: 'input' | 'output' | null;
@@ -78,6 +80,8 @@ export const NodeCard: React.FC<NodeCardProps> = React.memo(
     selected,
     diagnosticSeverity,
     focusedPulse,
+    thumbnailsEnabled = false,
+    thumbnailUrl,
     connectedInputPorts,
     connectedOutputPorts,
     activeDragSide,
@@ -156,6 +160,35 @@ export const NodeCard: React.FC<NodeCardProps> = React.memo(
             )}
           </div>
         </div>
+
+        {/* Live node preview thumbnail (fixed height prevents port offset jitter) */}
+        {thumbnailsEnabled && (
+          <div className="border-b border-slate-400/10 bg-[#070a10] px-2 py-1.5">
+            <div className="relative h-[68px] w-full overflow-hidden rounded-md border border-slate-400/15 bg-[#05070c]">
+              {thumbnailUrl ? (
+                <img
+                  src={thumbnailUrl}
+                  alt=""
+                  draggable={false}
+                  className="block h-full w-full object-cover"
+                />
+              ) : (
+                <div
+                  className="flex h-full w-full items-center justify-center opacity-50"
+                  style={{
+                    backgroundImage:
+                      'radial-gradient(rgba(148,163,184,0.22) 1px, transparent 1px)',
+                    backgroundSize: '10px 10px',
+                  }}
+                >
+                  <span className="font-mono text-[9px] tracking-wider text-slate-500 uppercase">
+                    Preview
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Ports */}
         {def && maxPorts > 0 && (

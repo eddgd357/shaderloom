@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compileGraph } from '@/core/compiler/glslCompiler';
+import { compileGraph, compileNodePreview } from '@/core/compiler/glslCompiler';
 import { GLSL_LIB } from '@/core/nodes/glslLib';
 import {
   NODE_REGISTRY,
@@ -26,7 +26,19 @@ const VALID_PARAM_TYPES = new Set([
   'boolean',
   'colorRamp',
   'image',
+  'code',
 ]);
+const EXPECTED_CATEGORIES = [
+  'inputs',
+  'noise',
+  'sdf',
+  'raymarch',
+  'math',
+  'color',
+  'audio',
+  'effects',
+  'output',
+];
 const VALID_CATEGORIES = new Set(Object.keys(CATEGORY_META));
 
 function hasBalancedDelimiters(source: string, open: string, close: string): boolean {
@@ -95,16 +107,21 @@ function compileSingleNode(
 describe('NODE_REGISTRY integrity', () => {
   const allDefs = Object.values(NODE_REGISTRY);
 
-  it('registers all 48 unique nodes matching listNodesByCategory()', () => {
+  it('registers all 57 unique nodes across 9 categories matching listNodesByCategory()', () => {
     const listed = listNodesByCategory();
-    expect(allDefs).toHaveLength(48);
-    expect(listed).toHaveLength(48);
+    expect(allDefs).toHaveLength(57);
+    expect(listed).toHaveLength(57);
+    expect(Object.keys(CATEGORY_META).sort()).toEqual([...EXPECTED_CATEGORIES].sort());
+    expect(Object.keys(CATEGORY_META)).toHaveLength(9);
     const seen = new Set<string>();
+    const seenCategories = new Set<string>();
     for (const def of listed) {
       expect(seen.has(def.type), `duplicate type ${def.type}`).toBe(false);
       seen.add(def.type);
+      seenCategories.add(def.category);
     }
-    expect(seen.size).toBe(48);
+    expect(seen.size).toBe(57);
+    expect([...seenCategories].sort()).toEqual([...EXPECTED_CATEGORIES].sort());
   });
 
   it('validates metadata, category, ports, params, and helperKeys for every node', () => {
@@ -151,6 +168,8 @@ describe('NODE_REGISTRY integrity', () => {
           expect(param.defaultValue).toHaveLength(3);
         } else if (param.type === 'colorRamp') {
           expect(param.defaultValue.length).toBeGreaterThanOrEqual(2);
+        } else if (param.type === 'code') {
+          expect(typeof param.defaultValue).toBe('string');
         }
       }
 
@@ -355,5 +374,173 @@ describe('Node mode and parameter variants', () => {
       expect(res.ok).toBe(true);
       expect(res.combinedSource).toContain('// Bind iChannel0 <- Image Texture');
     }
+  });
+
+  it('compiles all 5 raymarch*, 3 audio*, and customGlsl nodes cleanly in both targets', () => {
+    const raymarchTypes = [
+      'raymarchSphere',
+      'raymarchTorusKnot',
+      'raymarchFractal',
+      'raymarchTerrain',
+      'raymarchMetaballs',
+    ];
+    const audioTypes = ['audioSpectrum', 'audioPulse', 'audioWave'];
+
+    expect(listNodesByCategory('raymarch').map((d) => d.type).sort()).toEqual(
+      [...raymarchTypes].sort()
+    );
+    expect(listNodesByCategory('audio').map((d) => d.type).sort()).toEqual(
+      [...audioTypes].sort()
+    );
+
+    for (const type of [...raymarchTypes, ...audioTypes, 'customGlsl']) {
+      const glRes = compileSingleNode(type, {}, 'webgl2');
+      expect(glRes.ok, `${type} webgl2`).toBe(true);
+      expect(glRes.diagnostics.filter((d) => d.severity === 'error')).toHaveLength(0);
+      expect(glRes.passes[0].fragmentSource.startsWith('#version 300 es')).toBe(true);
+      expect(hasBalancedDelimiters(glRes.passes[0].fragmentSource, '{', '}')).toBe(true);
+      expect(hasBalancedDelimiters(glRes.passes[0].fragmentSource, '(', ')')).toBe(true);
+
+      const stRes = compileSingleNode(type, {}, 'shadertoy');
+      expect(stRes.ok, `${type} shadertoy`).toBe(true);
+      expect(stRes.diagnostics.filter((d) => d.severity === 'error')).toHaveLength(0);
+      expect(stRes.combinedSource).toContain('void mainImage(out vec4 fragColor, in vec2 fragCoord)');
+      expect(stRes.combinedSource).not.toMatch(/\buTime\b/);
+      expect(stRes.combinedSource).not.toMatch(/\buResolution\b/);
+      expect(stRes.combinedSource).not.toMatch(/\buMouse\b/);
+      expect(hasBalancedDelimiters(stRes.combinedSource, '{', '}')).toBe(true);
+      expect(hasBalancedDelimiters(stRes.combinedSource, '(', ')')).toBe(true);
+
+      if (audioTypes.includes(type)) {
+        expect(glRes.passes[0].usesAudio, `${type} webgl2 usesAudio`).toBe(true);
+        expect(glRes.passes[0].fragmentSource).toContain('uniform float uAudioBass;');
+        expect(stRes.passes[0].usesAudio, `${type} shadertoy usesAudio`).toBe(true);
+        expect(stRes.combinedSource).toContain('float uAudioBass =');
+      }
+    }
+  });
+
+  it('handles customGlsl empty expression fallback and trailing semicolon stripping', () => {
+    for (const expr of ['', '   \n\t  ', ';;;  ', null, 42]) {
+      const res = compileSingleNode('customGlsl', { expression: expr }, 'webgl2');
+      expect(res.ok, `customGlsl fallback for ${String(expr)}`).toBe(true);
+      expect(res.passes[0].fragmentSource).toContain('= (vec3(0.0));');
+      expect(hasBalancedDelimiters(res.passes[0].fragmentSource, '(', ')')).toBe(true);
+    }
+
+    const stripped = compileSingleNode(
+      'customGlsl',
+      { expression: '  vec3(uv.x, uv.y, 0.5 + 0.5 * sin(uTime));;;  ' },
+      'webgl2'
+    );
+    expect(stripped.ok).toBe(true);
+    expect(stripped.passes[0].fragmentSource).toContain(
+      '= (vec3(uv.x, uv.y, 0.5 + 0.5 * sin(uTime)));'
+    );
+    expect(stripped.passes[0].fragmentSource).not.toContain(';;');
+
+    const strippedToy = compileSingleNode(
+      'customGlsl',
+      { expression: 'vec3(uv, 0.5 + 0.5 * sin(uTime));' },
+      'shadertoy'
+    );
+    expect(strippedToy.ok).toBe(true);
+    expect(strippedToy.combinedSource).toContain('= (vec3(uv, 0.5 + 0.5 * sin(iTime)));');
+    expect(strippedToy.combinedSource).not.toMatch(/\buTime\b/);
+  });
+});
+
+describe('compileNodePreview', () => {
+  it('compiles standalone 2D previews for every previewable registered node', () => {
+    const previewPortTypes = new Set<PortType>(['vec3', 'vec4', 'float', 'vec2']);
+
+    for (const def of Object.values(NODE_REGISTRY)) {
+      const node = createDefaultNode(def.type, { x: 0, y: 0 }, 'subject');
+      const graph: ShaderGraph = {
+        version: 2,
+        id: `preview-${def.type}`,
+        name: `Preview ${def.type}`,
+        nodes: [node],
+        edges: [],
+      };
+      const isPreviewable =
+        def.type === 'mainOutput' ||
+        def.outputs.some((port) => previewPortTypes.has(port.type));
+
+      const res = compileNodePreview(graph, 'subject');
+      if (isPreviewable) {
+        expect(res.ok, `${def.type} preview ok`).toBe(true);
+        expect(res.passes.length).toBeGreaterThanOrEqual(1);
+        const finalPass = res.passes[res.passes.length - 1];
+        expect(finalPass.fragmentSource.startsWith('#version 300 es')).toBe(true);
+        expect(finalPass.fragmentSource).toContain('precision highp float;');
+        expect(hasBalancedDelimiters(finalPass.fragmentSource, '{', '}')).toBe(true);
+        expect(hasBalancedDelimiters(finalPass.fragmentSource, '(', ')')).toBe(true);
+      } else {
+        expect(res.ok, `${def.type} non-previewable`).toBe(false);
+        expect(res.passes).toHaveLength(0);
+      }
+    }
+  });
+
+  it('skips sampler2D-only, missing, and unknown nodes cleanly and isolates unrelated errors', () => {
+    const tmpType = '__testSamplerOnly__';
+    NODE_REGISTRY[tmpType] = {
+      type: tmpType,
+      label: 'Sampler Only Test',
+      category: 'inputs',
+      description: 'Synthetic sampler2D-only node for preview guard testing.',
+      inputs: [],
+      outputs: [{ id: 'tex', label: 'Tex', type: 'sampler2D' }],
+      params: [],
+      emitCode: () => ({ code: '', outputs: { tex: '' } }),
+    };
+
+    try {
+      const samplerGraph: ShaderGraph = {
+        version: 2,
+        id: 'preview-sampler-only',
+        name: 'Sampler Only Preview',
+        nodes: [createDefaultNode(tmpType, { x: 0, y: 0 }, 'tex_node')],
+        edges: [],
+      };
+      const samplerRes = compileNodePreview(samplerGraph, 'tex_node');
+      expect(samplerRes.ok).toBe(false);
+      expect(samplerRes.passes).toHaveLength(0);
+      expect(samplerRes.diagnostics.some((d) => d.severity === 'warning')).toBe(true);
+    } finally {
+      delete NODE_REGISTRY[tmpType];
+    }
+
+    const baseGraph: ShaderGraph = {
+      version: 2,
+      id: 'preview-guards',
+      name: 'Preview Guards',
+      nodes: [
+        createDefaultNode('constColor', { x: 0, y: 0 }, 'live'),
+        { id: 'mystery', type: 'nonExistentNodeType', position: { x: 0, y: 180 }, params: {} },
+        createDefaultNode('mathOp', { x: 240, y: 180 }, 'cyc_a'),
+        createDefaultNode('mathOp', { x: 480, y: 180 }, 'cyc_b'),
+      ],
+      edges: [
+        { id: 'e1', source: 'cyc_a', sourcePort: 'value', target: 'cyc_b', targetPort: 'a' },
+        { id: 'e2', source: 'cyc_b', sourcePort: 'value', target: 'cyc_a', targetPort: 'a' },
+      ],
+    };
+
+    const missingRes = compileNodePreview(baseGraph, 'does-not-exist');
+    expect(missingRes.ok).toBe(false);
+    expect(missingRes.passes).toHaveLength(0);
+    expect(missingRes.diagnostics.some((d) => d.severity === 'error')).toBe(true);
+
+    const unknownRes = compileNodePreview(baseGraph, 'mystery');
+    expect(unknownRes.ok).toBe(false);
+    expect(unknownRes.passes).toHaveLength(0);
+    expect(unknownRes.diagnostics.some((d) => d.severity === 'error')).toBe(true);
+
+    // Unrelated broken/cyclic nodes do not block previewing an isolated valid node.
+    const isolatedRes = compileNodePreview(baseGraph, 'live');
+    expect(isolatedRes.ok).toBe(true);
+    expect(isolatedRes.passes.length).toBeGreaterThanOrEqual(1);
   });
 });

@@ -2,12 +2,15 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   Download,
+  Group,
   HelpCircle,
+  Image as ImageIcon,
   LayoutGrid,
   Maximize2,
   Plus,
   Redo2,
   Share2,
+  Sparkles,
   Undo2,
 } from 'lucide-react';
 import { PRESETS } from '@/core/presets';
@@ -21,6 +24,8 @@ export const TopBar: React.FC = () => {
   const compileResult = useStudioStore((s) => s.compileResult);
   const runtimeDiagnostics = useStudioStore((s) => s.runtimeDiagnostics);
   const telemetry = useStudioStore((s) => s.telemetry);
+  const selectedNodeIds = useStudioStore((s) => s.selectedNodeIds);
+  const thumbnailsEnabled = useStudioStore((s) => s.thumbnailsEnabled);
 
   const loadPreset = useStudioStore((s) => s.loadPreset);
   const openPalette = useStudioStore((s) => s.openPalette);
@@ -32,6 +37,9 @@ export const TopBar: React.FC = () => {
   const shareLink = useStudioStore((s) => s.shareLink);
   const setExportOpen = useStudioStore((s) => s.setExportOpen);
   const setShortcutsOpen = useStudioStore((s) => s.setShortcutsOpen);
+  const setGalleryOpen = useStudioStore((s) => s.setGalleryOpen);
+  const setThumbnailsEnabled = useStudioStore((s) => s.setThumbnailsEnabled);
+  const createGroupFromSelection = useStudioStore((s) => s.createGroupFromSelection);
 
   const [presetMenuOpen, setPresetMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -101,8 +109,8 @@ export const TopBar: React.FC = () => {
           <span className="text-[13px] font-semibold tracking-tight text-slate-100">
             ShaderLoom
           </span>
-          <span className="hidden rounded-md border border-slate-400/15 bg-slate-400/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-300 sm:inline-flex">
-            v1.0.0
+          <span className="hidden rounded-md border border-sky-400/25 bg-sky-500/12 px-1.5 py-0.5 font-mono text-[10px] font-medium text-sky-300 sm:inline-flex">
+            v2.0.0
           </span>
         </div>
 
@@ -113,7 +121,7 @@ export const TopBar: React.FC = () => {
           <button
             type="button"
             onClick={() => setPresetMenuOpen((o) => !o)}
-            className="flex h-8 max-w-[210px] items-center gap-1.5 rounded-lg border border-slate-400/15 bg-[#121824] px-2.5 text-xs font-medium text-slate-200 transition hover:border-slate-400/30 hover:bg-[#171f2f]"
+            className="flex h-8 max-w-[165px] items-center gap-1.5 rounded-lg border border-slate-400/15 bg-[#121824] px-2.5 text-xs font-medium text-slate-200 transition hover:border-slate-400/30 hover:bg-[#171f2f] xl:max-w-[210px]"
             title="Switch shader preset"
           >
             <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400" />
@@ -163,6 +171,16 @@ export const TopBar: React.FC = () => {
             </div>
           )}
         </div>
+
+        <button
+          type="button"
+          onClick={() => setGalleryOpen(true)}
+          title="Open Preset Gallery (G)"
+          className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-fuchsia-400/25 bg-fuchsia-500/10 px-2.5 text-xs font-medium text-fuchsia-200 transition hover:border-fuchsia-400/50 hover:bg-fuchsia-500/20"
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+          <span className="hidden md:inline">Gallery</span>
+        </button>
       </div>
 
       {/* Center: Editing tools */}
@@ -220,6 +238,40 @@ export const TopBar: React.FC = () => {
           >
             <Maximize2 className="h-3.5 w-3.5" />
             <span className="hidden xl:inline">Fit</span>
+          </button>
+          <div className="mx-0.5 h-4 w-px bg-slate-400/15" />
+          <button
+            type="button"
+            onClick={() => setThumbnailsEnabled(!thumbnailsEnabled)}
+            title={
+              thumbnailsEnabled
+                ? 'Hide live node preview thumbnails'
+                : 'Show live node preview thumbnails'
+            }
+            aria-label="Toggle node thumbnails"
+            className={`flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium transition ${
+              thumbnailsEnabled
+                ? 'bg-sky-500/20 text-sky-200'
+                : 'text-slate-400 hover:bg-slate-400/15 hover:text-white'
+            }`}
+          >
+            <ImageIcon className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">Thumbs</span>
+          </button>
+          <button
+            type="button"
+            onClick={createGroupFromSelection}
+            disabled={selectedNodeIds.length < 2}
+            title={
+              selectedNodeIds.length >= 2
+                ? `Group ${selectedNodeIds.length} selected nodes (Ctrl+G)`
+                : 'Select 2 or more nodes to group (Ctrl+G)'
+            }
+            aria-label="Group selected nodes"
+            className="flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-slate-300 transition hover:bg-slate-400/15 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
+          >
+            <Group className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">Group</span>
           </button>
         </div>
       </div>

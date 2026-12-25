@@ -1,6 +1,6 @@
 {
   "name": "shaderloom",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Local-first, node-based procedural GPU shader and PBR material authoring studio with a multi-pass DAG-to-GLSL ES 3.00 compiler.",
   "license": "MIT",
   "keywords": [

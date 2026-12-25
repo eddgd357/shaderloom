@@ -11,6 +11,21 @@ const EXPECTED_PRESET_IDS = [
   'volcanic-lava',
   'halftone-wave',
   'marble-mosaic-pbr',
+  'liquid-chrome-metaballs',
+  'menger-neon-fractal',
+  'alien-canyon',
+  'audio-cyber-pulse',
+  'audio-synthwave-eq',
+  'scifi-hex-armor-pbr',
+  'mossy-cobblestone-pbr',
+  'stylized-water-caustics',
+];
+
+const PBR_PRESET_IDS = [
+  'obsidian-basalt-pbr',
+  'marble-mosaic-pbr',
+  'scifi-hex-armor-pbr',
+  'mossy-cobblestone-pbr',
 ];
 
 const CARD_WIDTH = 228;
@@ -32,8 +47,8 @@ function hasBalancedDelimiters(source: string, open: string, close: string): boo
 }
 
 describe('Built-in presets', () => {
-  it('contains all 8 expected presets and resolves DEFAULT_PRESET_ID', () => {
-    expect(PRESETS).toHaveLength(8);
+  it('contains all 16 expected presets and resolves DEFAULT_PRESET_ID', () => {
+    expect(PRESETS).toHaveLength(16);
     expect(PRESETS.map((p) => p.id).sort()).toEqual([...EXPECTED_PRESET_IDS].sort());
     expect(getPresetById(DEFAULT_PRESET_ID)).toBeDefined();
     expect(getPresetById('missing-preset')).toBeUndefined();
@@ -109,7 +124,7 @@ describe('Built-in presets', () => {
     });
   }
 
-  for (const pbrId of ['obsidian-basalt-pbr', 'marble-mosaic-pbr']) {
+  for (const pbrId of PBR_PRESET_IDS) {
     it(`maps all 4 PBR channel outputs correctly for ${pbrId}`, () => {
       const preset = getPresetById(pbrId);
       expect(preset).toBeDefined();
@@ -143,4 +158,21 @@ describe('Built-in presets', () => {
     expect(stRes.combinedSource).toContain('Buffer A');
     expect(stRes.combinedSource).toContain('// Bind iChannel0 <- Buffer');
   });
+
+  for (const audioId of ['audio-cyber-pulse', 'audio-synthwave-eq']) {
+    it(`propagates usesAudio and audio uniforms cleanly for ${audioId}`, () => {
+      const preset = getPresetById(audioId)!;
+      const glRes = compileGraph(preset.graph, 'webgl2');
+      expect(glRes.ok).toBe(true);
+      expect(glRes.passes.some((p) => p.usesAudio)).toBe(true);
+      expect(glRes.combinedSource).toContain('uniform float uAudioBass;');
+      expect(glRes.combinedSource).toContain('uniform float uAudioMid;');
+      expect(glRes.combinedSource).toContain('uniform float uAudioTreble;');
+      expect(glRes.combinedSource).toContain('uniform float uAudioLevel;');
+
+      const stRes = compileGraph(preset.graph, 'shadertoy');
+      expect(stRes.ok).toBe(true);
+      expect(stRes.combinedSource).toContain('float uAudioBass =');
+    });
+  }
 });

@@ -22,6 +22,12 @@ const EXIT_OK = 0;
 const EXIT_ERROR = 1;
 const EXIT_USAGE = 2;
 
+const CLI_VERSION = '2.0.0';
+const DEFAULT_BENCHMARK_ITERATIONS = 50;
+const MIN_BENCHMARK_ITERATIONS = 1;
+const MAX_BENCHMARK_ITERATIONS = 5000;
+const BENCHMARK_WARMUP_ITERATIONS = 2;
+
 const VALID_CATEGORIES = Object.keys(CATEGORY_META) as NodeCategory[];
 const VALID_TARGETS: CompileTarget[] = ['webgl2', 'shadertoy'];
 const PBR_CHANNELS: Array<Exclude<PbrChannel, 'final'>> = [
@@ -111,7 +117,7 @@ function printJson(data: unknown): void {
 
 function formatHelp(): string {
   return [
-    'ShaderLoom Headless CLI',
+    `ShaderLoom Headless CLI v${CLI_VERSION}`,
     '',
     'Usage:',
     '  shaderloom <command> [options]',
@@ -125,6 +131,10 @@ function formatHelp(): string {
     '  compile <file.shaderloom.json> [options]      Compile a graph to GLSL',
     '    --target <webgl2|shadertoy>                 Compilation target (default: webgl2)',
     '    --out <file.glsl>                           Write compiled shader source to a file',
+    '    --json                                      Emit structured JSON output',
+    '  benchmark <file.shaderloom.json> [options]    Measure compileGraph() throughput & latency',
+    `    --iterations <n>                            Timed iterations (${MIN_BENCHMARK_ITERATIONS}..${MAX_BENCHMARK_ITERATIONS}, default: ${DEFAULT_BENCHMARK_ITERATIONS})`,
+    '    --target <webgl2|shadertoy>                 Compilation target (default: webgl2)',
     '    --json                                      Emit structured JSON output',
     '',
     `Categories: ${VALID_CATEGORIES.join(', ')}`,
@@ -257,7 +267,7 @@ function handleListNodes(positionals: string[], flags: Map<string, string | bool
     lines.push(`${meta.label} (${cat}) - ${list.length}`);
     for (const node of list) {
       const passTag = node.requiresPass ? ' [multi-pass]' : '';
-      lines.push(`  ${node.type.padEnd(18)} ${node.label}${passTag} — ${node.description}`);
+      lines.push(`  ${node.type.padEnd(20)} ${node.label}${passTag} — ${node.description}`);
     }
     lines.push('');
   }
@@ -625,6 +635,172 @@ function handleCompile(positionals: string[], flags: Map<string, string | boolea
   return EXIT_OK;
 }
 
+function percentile(sorted: number[], p: number): number {
+  if (sorted.length === 0) return 0;
+  const rank = Math.ceil((p / 100) * sorted.length) - 1;
+  return sorted[Math.min(sorted.length - 1, Math.max(0, rank))];
+}
+
+function roundMetric(value: number, decimals: number): number {
+  const factor = 10 ** decimals;
+  return Math.round(value * factor) / factor;
+}
+
+function handleBenchmark(positionals: string[], flags: Map<string, string | boolean>): number {
+  if (!assertAllowedFlags(flags, ['iterations', 'target', 'json'], 'benchmark')) {
+    return EXIT_USAGE;
+  }
+  if (positionals.length !== 1) {
+    console.error('Error: "benchmark" requires exactly one <file.shaderloom.json> argument.');
+    return EXIT_USAGE;
+  }
+
+  const iterFlag = getStringFlag(flags, 'iterations');
+  if (iterFlag.invalid) {
+    console.error(
+      `Error: "--iterations" requires an integer between ${MIN_BENCHMARK_ITERATIONS} and ${MAX_BENCHMARK_ITERATIONS}.`
+    );
+    return EXIT_USAGE;
+  }
+  let iterations = DEFAULT_BENCHMARK_ITERATIONS;
+  if (iterFlag.present && iterFlag.value !== undefined) {
+    if (!/^\d+$/.test(iterFlag.value.trim())) {
+      console.error(
+        `Error: Invalid "--iterations" value "${iterFlag.value}". Expected an integer between ${MIN_BENCHMARK_ITERATIONS} and ${MAX_BENCHMARK_ITERATIONS}.`
+      );
+      return EXIT_USAGE;
+    }
+    const parsed = Number(iterFlag.value.trim());
+    if (
+      !Number.isSafeInteger(parsed) ||
+      parsed < MIN_BENCHMARK_ITERATIONS ||
+      parsed > MAX_BENCHMARK_ITERATIONS
+    ) {
+      console.error(
+        `Error: "--iterations" must be between ${MIN_BENCHMARK_ITERATIONS} and ${MAX_BENCHMARK_ITERATIONS} (received ${iterFlag.value}).`
+      );
+      return EXIT_USAGE;
+    }
+    iterations = parsed;
+  }
+
+  const targetFlag = getStringFlag(flags, 'target');
+  if (targetFlag.invalid) {
+    console.error(`Error: "--target" requires a value (${VALID_TARGETS.join(' | ')}).`);
+    return EXIT_USAGE;
+  }
+  const target: CompileTarget = (targetFlag.value ?? 'webgl2') as CompileTarget;
+  if (!VALID_TARGETS.includes(target)) {
+    console.error(
+      `Error: Invalid target "${target}". Valid targets: ${VALID_TARGETS.join(', ')}.`
+    );
+    return EXIT_USAGE;
+  }
+
+  const filePath = positionals[0];
+  const json = isJsonFlag(flags);
+  const loaded = loadGraphFromFile(filePath);
+  if (!loaded.graph) {
+    if (json) {
+      printJson({ ok: false, file: filePath, target, error: loaded.error });
+    } else {
+      console.error(`Error: ${loaded.error}`);
+    }
+    return EXIT_ERROR;
+  }
+
+  const graph = loaded.graph;
+
+  // Warm up JIT/module caches before timing.
+  let lastResult: CompileResult | undefined;
+  for (let i = 0; i < BENCHMARK_WARMUP_ITERATIONS; i++) {
+    const warmup = compileGraph(graph, target);
+    if (!warmup.ok) {
+      if (json) {
+        printJson({
+          ok: false,
+          file: filePath,
+          target,
+          iterations,
+          stats: warmup.stats,
+          diagnostics: warmup.diagnostics,
+        });
+      } else {
+        console.error(`Benchmark failed during validation for "${graph.name}" (target: ${target}):`);
+        console.error(formatDiagnostics(warmup.diagnostics).join('\n'));
+      }
+      return EXIT_ERROR;
+    }
+    lastResult = warmup;
+  }
+
+  const samplesMs: number[] = [];
+  for (let i = 0; i < iterations; i++) {
+    const startNs = process.hrtime.bigint();
+    const res = compileGraph(graph, target);
+    const endNs = process.hrtime.bigint();
+    if (!res.ok) {
+      if (json) {
+        printJson({
+          ok: false,
+          file: filePath,
+          target,
+          iterations,
+          stats: res.stats,
+          diagnostics: res.diagnostics,
+        });
+      } else {
+        console.error(`Benchmark compilation failed on iteration ${i + 1}:`);
+        console.error(formatDiagnostics(res.diagnostics).join('\n'));
+      }
+      return EXIT_ERROR;
+    }
+    lastResult = res;
+    samplesMs.push(Number(endNs - startNs) / 1_000_000);
+  }
+
+  const sorted = [...samplesMs].sort((a, b) => a - b);
+  const totalMs = samplesMs.reduce((sum, value) => sum + value, 0);
+  const avgRaw = totalMs / iterations;
+  const minMs = roundMetric(sorted[0], 4);
+  const avgMs = roundMetric(avgRaw, 4);
+  const p50Ms = roundMetric(percentile(sorted, 50), 4);
+  const p95Ms = roundMetric(percentile(sorted, 95), 4);
+  const maxMs = roundMetric(sorted[sorted.length - 1], 4);
+  const compilesPerSec = avgRaw > 0 ? roundMetric(1000 / avgRaw, 2) : 0;
+
+  const stats = lastResult!.stats;
+  if (json) {
+    printJson({
+      ok: true,
+      file: filePath,
+      name: graph.name,
+      target,
+      iterations,
+      minMs,
+      avgMs,
+      p50Ms,
+      p95Ms,
+      maxMs,
+      compilesPerSec,
+      activeNodes: stats.activeNodes,
+      totalNodes: stats.totalNodes,
+      passCount: stats.passCount,
+      uniformCount: stats.uniformCount,
+    });
+    return EXIT_OK;
+  }
+
+  const lines = [
+    `Benchmark: ${graph.name} (${target}, ${iterations} iterations, ${BENCHMARK_WARMUP_ITERATIONS} warmup)`,
+    `Graph: ${stats.activeNodes}/${stats.totalNodes} active nodes, ${stats.passCount} pass(es), ${stats.uniformCount} uniform(s)`,
+    `Latency (ms): min=${minMs.toFixed(4)}  avg=${avgMs.toFixed(4)}  p50=${p50Ms.toFixed(4)}  p95=${p95Ms.toFixed(4)}  max=${maxMs.toFixed(4)}`,
+    `Throughput: ${compilesPerSec.toFixed(2)} compiles/sec`,
+  ];
+  console.log(lines.join('\n'));
+  return EXIT_OK;
+}
+
 function main(): number {
   const { positionals, flags } = parseArgs(process.argv.slice(2));
 
@@ -652,6 +828,8 @@ function main(): number {
       return handleInspect(rest, flags);
     case 'compile':
       return handleCompile(rest, flags);
+    case 'benchmark':
+      return handleBenchmark(rest, flags);
     default:
       console.error(`Error: Unknown command "${command}".\n`);
       console.error(formatHelp());

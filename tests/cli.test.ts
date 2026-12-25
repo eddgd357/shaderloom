@@ -63,9 +63,10 @@ describe('ShaderLoom built CLI', () => {
     expect(res.stdout).toContain('ShaderLoom Headless CLI');
     expect(res.stdout).toContain('list-nodes');
     expect(res.stdout).toContain('compile');
+    expect(res.stdout).toContain('benchmark');
   });
 
-  it('lists all 48 nodes via list-nodes --json', () => {
+  it('lists all 57 nodes via list-nodes --json', () => {
     const res = runCli(['list-nodes', '--json']);
     expect(res.status).toBe(0);
     const payload = JSON.parse(res.stdout) as {
@@ -73,9 +74,13 @@ describe('ShaderLoom built CLI', () => {
       category: string | null;
       nodes: Array<{ type: string; category: string }>;
     };
-    expect(payload.count).toBe(48);
+    expect(payload.count).toBe(57);
     expect(payload.category).toBeNull();
-    expect(payload.nodes).toHaveLength(48);
+    expect(payload.nodes).toHaveLength(57);
+    const types = payload.nodes.map((n) => n.type);
+    expect(types).toContain('raymarchSphere');
+    expect(types).toContain('audioWave');
+    expect(types).toContain('customGlsl');
   });
 
   it('filters nodes via list-nodes --category effects', () => {
@@ -97,18 +102,22 @@ describe('ShaderLoom built CLI', () => {
     expect(payload.nodes.every((n) => n.category === 'effects')).toBe(true);
   });
 
-  it('lists all 8 presets via presets --json', () => {
+  it('lists all 16 presets via presets --json', () => {
     const res = runCli(['presets', '--json']);
     expect(res.status).toBe(0);
     const payload = JSON.parse(res.stdout) as {
       count: number;
       presets: Array<{ id: string }>;
     };
-    expect(payload.count).toBe(8);
+    expect(payload.count).toBe(16);
     const ids = payload.presets.map((p) => p.id);
     expect(ids).toContain('bioluminescent-voronoi');
     expect(ids).toContain('obsidian-basalt-pbr');
     expect(ids).toContain('marble-mosaic-pbr');
+    expect(ids).toContain('scifi-hex-armor-pbr');
+    expect(ids).toContain('mossy-cobblestone-pbr');
+    expect(ids).toContain('liquid-chrome-metaballs');
+    expect(ids).toContain('audio-cyber-pulse');
   });
 
   it('exports presets via presets --export and returns exit 1 on unknown preset ID', () => {
@@ -213,7 +222,59 @@ describe('ShaderLoom built CLI', () => {
     expect(failCompile.status).toBe(1);
   });
 
-  it('exits with code 2 on invalid commands, flags, categories, targets, or missing arguments', () => {
+  it('benchmarks compilation latency and throughput via benchmark --iterations 5 --json', () => {
+    const res = runCli(['benchmark', validPresetFile, '--iterations', '5', '--json']);
+    expect(res.status).toBe(0);
+    const payload = JSON.parse(res.stdout) as {
+      ok: boolean;
+      iterations: number;
+      target: string;
+      minMs: number;
+      avgMs: number;
+      p50Ms: number;
+      p95Ms: number;
+      maxMs: number;
+      compilesPerSec: number;
+    };
+    expect(payload.ok).toBe(true);
+    expect(payload.iterations).toBe(5);
+    expect(payload.target).toBe('webgl2');
+    for (const metric of [
+      payload.minMs,
+      payload.avgMs,
+      payload.p50Ms,
+      payload.p95Ms,
+      payload.maxMs,
+      payload.compilesPerSec,
+    ]) {
+      expect(typeof metric).toBe('number');
+      expect(Number.isFinite(metric)).toBe(true);
+      expect(metric).toBeGreaterThanOrEqual(0);
+    }
+    expect(payload.minMs).toBeLessThanOrEqual(payload.p50Ms);
+    expect(payload.p50Ms).toBeLessThanOrEqual(payload.p95Ms);
+    expect(payload.p95Ms).toBeLessThanOrEqual(payload.maxMs);
+    expect(payload.minMs).toBeLessThanOrEqual(payload.avgMs);
+    expect(payload.avgMs).toBeLessThanOrEqual(payload.maxMs);
+    expect(payload.compilesPerSec).toBeGreaterThan(0);
+
+    const textRes = runCli([
+      'benchmark',
+      validPresetFile,
+      '--iterations',
+      '3',
+      '--target',
+      'shadertoy',
+    ]);
+    expect(textRes.status).toBe(0);
+    expect(textRes.stdout).toContain('Latency (ms):');
+    expect(textRes.stdout).toContain('compiles/sec');
+
+    const cycleRes = runCli(['benchmark', cycleGraphFile, '--iterations', '2', '--json']);
+    expect(cycleRes.status).toBe(1);
+  });
+
+  it('exits with code 2 on invalid commands, flags, categories, targets, iterations, or missing arguments', () => {
     expect(runCli([]).status).toBe(2);
     expect(runCli(['unknown-command']).status).toBe(2);
     expect(runCli(['list-nodes', '--bogus']).status).toBe(2);
@@ -224,5 +285,13 @@ describe('ShaderLoom built CLI', () => {
     expect(runCli(['compile', validPresetFile, '--target', 'vulkan']).status).toBe(2);
     expect(runCli(['presets', '--export', 'bioluminescent-voronoi']).status).toBe(2);
     expect(runCli(['presets', '--out', path.join(tmpDir, 'x.json')]).status).toBe(2);
+    expect(runCli(['benchmark']).status).toBe(2);
+    expect(runCli(['benchmark', validPresetFile, '--iterations', '0']).status).toBe(2);
+    expect(runCli(['benchmark', validPresetFile, '--iterations', '5001']).status).toBe(2);
+    expect(runCli(['benchmark', validPresetFile, '--iterations', '-1']).status).toBe(2);
+    expect(runCli(['benchmark', validPresetFile, '--iterations', 'abc']).status).toBe(2);
+    expect(runCli(['benchmark', validPresetFile, '--iterations', '2.5']).status).toBe(2);
+    expect(runCli(['benchmark', validPresetFile, '--iterations']).status).toBe(2);
+    expect(runCli(['benchmark', validPresetFile, '--target', 'dx12']).status).toBe(2);
   });
 });

@@ -6,11 +6,13 @@ import { PreviewViewport } from '@/components/PreviewViewport';
 import { InspectorPanel } from '@/components/InspectorPanel';
 import { NodePaletteModal } from '@/components/NodePaletteModal';
 import { ExportModal } from '@/components/ExportModal';
+import { PresetGalleryModal } from '@/components/PresetGalleryModal';
 import { ShortcutsModal } from '@/components/ShortcutsModal';
 import { ToastContainer } from '@/components/ToastContainer';
 
 export const App: React.FC = () => {
   const [engine, setEngine] = useState<WebGL2Engine | null>(null);
+  const [previewCanvas, setPreviewCanvas] = useState<HTMLCanvasElement | null>(null);
   const [rightWidth, setRightWidth] = useState<number>(() =>
     typeof window !== 'undefined' && window.innerWidth >= 1400 ? 460 : 420
   );
@@ -20,9 +22,13 @@ export const App: React.FC = () => {
   const resizingHRef = useRef(false);
   const resizingVRef = useRef(false);
 
-  const handleEngineReady = useCallback((instance: WebGL2Engine | null) => {
-    setEngine(instance);
-  }, []);
+  const handleEngineReady = useCallback(
+    (instance: WebGL2Engine | null, canvas: HTMLCanvasElement | null) => {
+      setEngine(instance);
+      setPreviewCanvas(canvas);
+    },
+    []
+  );
 
   useEffect(() => {
     const onPointerMove = (e: PointerEvent) => {
@@ -110,7 +116,8 @@ export const App: React.FC = () => {
 
       {/* Modals & Toasts */}
       <NodePaletteModal />
-      <ExportModal engine={engine} />
+      <PresetGalleryModal />
+      <ExportModal engine={engine} canvas={previewCanvas} />
       <ShortcutsModal />
       <ToastContainer />
     </div>

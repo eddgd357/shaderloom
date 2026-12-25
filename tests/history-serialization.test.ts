@@ -15,7 +15,7 @@ import {
   serializeGraph,
 } from '@/core/serialization';
 import { PRESETS } from '@/core/presets';
-import type { ShaderGraph } from '@/core/types';
+import type { NodeGroup, ShaderGraph } from '@/core/types';
 
 function makeSampleGraph(overrides: Partial<ShaderGraph> = {}): ShaderGraph {
   return {
@@ -121,14 +121,33 @@ describe('Undo / Redo history stack', () => {
 });
 
 describe('JSON graph serialization', () => {
-  it('round-trips sample graphs and all built-in presets', () => {
-    const sample = makeSampleGraph();
-    expect(deserializeGraph(serializeGraph(sample))).toEqual(sample);
+  it('round-trips version 1, version 2, and all built-in presets', () => {
+    const v1Sample = makeSampleGraph({ version: 1 });
+    expect(deserializeGraph(serializeGraph(v1Sample))).toEqual(v1Sample);
+
+    const v2Sample = makeSampleGraph({ version: 2 });
+    expect(deserializeGraph(serializeGraph(v2Sample))).toEqual(v2Sample);
 
     for (const preset of PRESETS) {
       const json = serializeGraph(preset.graph);
       expect(deserializeGraph(json)).toEqual(preset.graph);
     }
+  });
+
+  it('round-trips optional groups including empty array and omits groups when absent', () => {
+    const withoutGroups = makeSampleGraph({ version: 2 });
+    const parsedWithout = deserializeGraph(serializeGraph(withoutGroups));
+    expect(parsedWithout.groups).toBeUndefined();
+
+    const emptyGroups = makeSampleGraph({ version: 2, groups: [] });
+    expect(deserializeGraph(serializeGraph(emptyGroups))).toEqual(emptyGroups);
+
+    const groups: NodeGroup[] = [
+      { id: 'grp_noise', label: 'Base Noise', color: '#38bdf8', x: -40, y: -20, width: 520, height: 320 },
+      { id: 'grp_pbr', label: 'PBR Lighting', color: '#fb7185', x: 560, y: 0, width: 340, height: 240 },
+    ];
+    const withGroups = makeSampleGraph({ version: 2, groups });
+    expect(deserializeGraph(serializeGraph(withGroups))).toEqual(withGroups);
   });
 
   it('defaults non-object node params to {} and omits non-string label/description', () => {
@@ -151,13 +170,19 @@ describe('JSON graph serialization', () => {
     expect(() => deserializeGraph('null')).toThrow(/object/i);
     expect(() => deserializeGraph('[]')).toThrow(/object/i);
     expect(() => deserializeGraph('"text"')).toThrow(/object/i);
-    expect(() => deserializeGraph(JSON.stringify({ version: 2, id: 'a', name: 'b', nodes: [], edges: [] }))).toThrow(
+    expect(() => deserializeGraph(JSON.stringify({ version: 3, id: 'a', name: 'b', nodes: [], edges: [] }))).toThrow(
       /version/i
     );
-    expect(() => deserializeGraph(JSON.stringify({ version: 1, name: 'b', nodes: [], edges: [] }))).toThrow(
+    expect(() => deserializeGraph(JSON.stringify({ version: 0, id: 'a', name: 'b', nodes: [], edges: [] }))).toThrow(
+      /version/i
+    );
+    expect(() => deserializeGraph(JSON.stringify({ version: '2', id: 'a', name: 'b', nodes: [], edges: [] }))).toThrow(
+      /version/i
+    );
+    expect(() => deserializeGraph(JSON.stringify({ version: 2, name: 'b', nodes: [], edges: [] }))).toThrow(
       /id and name/i
     );
-    expect(() => deserializeGraph(JSON.stringify({ version: 1, id: 'a', name: 'b', nodes: {}, edges: [] }))).toThrow(
+    expect(() => deserializeGraph(JSON.stringify({ version: 2, id: 'a', name: 'b', nodes: {}, edges: [] }))).toThrow(
       /nodes and edges/i
     );
     expect(() =>
@@ -182,6 +207,48 @@ describe('JSON graph serialization', () => {
         })
       )
     ).toThrow(/edge entry at index 0/i);
+  });
+
+  it('rejects malformed groups fields and invalid group entries', () => {
+    const base = { version: 2, id: 'g', name: 'Groups', nodes: [], edges: [] };
+    expect(() => deserializeGraph(JSON.stringify({ ...base, groups: 'invalid' }))).toThrow(
+      /groups field must be an array/i
+    );
+    expect(() => deserializeGraph(JSON.stringify({ ...base, groups: [null] }))).toThrow(
+      /group entry at index 0/i
+    );
+    expect(() =>
+      deserializeGraph(
+        JSON.stringify({
+          ...base,
+          groups: [{ id: 'g1', label: 'A', x: 0, y: 0, width: 100, height: 100 }],
+        })
+      )
+    ).toThrow(/group entry at index 0/i);
+    expect(() =>
+      deserializeGraph(
+        JSON.stringify({
+          ...base,
+          groups: [{ id: 'g1', label: 'A', color: '#fff', x: 0, y: 0, width: -10, height: 100 }],
+        })
+      )
+    ).toThrow(/group entry at index 0/i);
+    expect(() =>
+      deserializeGraph(
+        JSON.stringify({
+          ...base,
+          groups: [{ id: 'g1', label: 'A', color: '#fff', x: 0, y: 0, width: 100, height: -1 }],
+        })
+      )
+    ).toThrow(/group entry at index 0/i);
+    expect(() =>
+      deserializeGraph(
+        JSON.stringify({
+          ...base,
+          groups: [{ id: 'g1', label: 'A', color: '#fff', x: 'bad', y: 0, width: 100, height: 100 }],
+        })
+      )
+    ).toThrow(/group entry at index 0/i);
   });
 });
 
@@ -212,6 +279,43 @@ describe('URL hash graph encoding', () => {
     expect(hash.startsWith('sl=')).toBe(true);
     expect(decodeGraphFromHash(hash)).toEqual(unicodeGraph);
     expect(decodeGraphFromHash(`#${hash}`)).toEqual(unicodeGraph);
+  });
+
+  it('round-trips graphs with groups including Unicode labels via URL hash', () => {
+    const groupedGraph = makeSampleGraph({
+      version: 2,
+      groups: [
+        {
+          id: 'g_unicode',
+          label: '音频反应 / Audio 🎧',
+          color: '#22d3ee',
+          x: -20,
+          y: -40,
+          width: 480,
+          height: 260,
+        },
+      ],
+    });
+    const hash = encodeGraphToHash(groupedGraph);
+    expect(decodeGraphFromHash(hash)).toEqual(groupedGraph);
+    expect(decodeGraphFromHash(`#${hash}`)).toEqual(groupedGraph);
+
+    const badGroupHash = bytesToBase64Url(
+      Array.from(
+        Buffer.from(
+          JSON.stringify({
+            version: 2,
+            id: 'x',
+            name: 'y',
+            nodes: [],
+            edges: [],
+            groups: [{ id: 'g1', label: 'Broken', color: '#fff', x: 0, y: 0, width: -5, height: 10 }],
+          }),
+          'utf8'
+        )
+      )
+    );
+    expect(decodeGraphFromHash(`#sl=${badGroupHash}`)).toBeNull();
   });
 
   it('rejects malformed hashes, invalid base64, invalid UTF-8, and invalid graph JSON', () => {

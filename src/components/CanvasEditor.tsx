@@ -6,10 +6,11 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Maximize2, Minus, Plus } from 'lucide-react';
-import type { GraphNode, PortType } from '@/core/types';
+import { Maximize2, Minus, Plus, X } from 'lucide-react';
+import type { GraphNode, NodeGroup, PortType } from '@/core/types';
 import { getNodeDefinition } from '@/core/nodes/registry';
 import { canConnect } from '@/core/compiler/coercion';
+import { ThumbnailBaker } from '@/renderer/ThumbnailBaker';
 import { useStudioStore } from '@/store/useStudioStore';
 import { NODE_CARD_WIDTH, NodeCard } from './NodeCard';
 import { ConnectionLayer, type LiveWireState } from './ConnectionLayer';
@@ -19,6 +20,16 @@ interface DragNodesState {
   startClientX: number;
   startClientY: number;
   origins: Array<{ id: string; x: number; y: number }>;
+  moved: boolean;
+}
+
+interface DragGroupState {
+  groupId: string;
+  startClientX: number;
+  startClientY: number;
+  lastDx: number;
+  lastDy: number;
+  containedNodeIds: string[];
   moved: boolean;
 }
 
@@ -76,10 +87,16 @@ export const CanvasEditor: React.FC = () => {
   const compileResult = useStudioStore((s) => s.compileResult);
   const runtimeDiagnostics = useStudioStore((s) => s.runtimeDiagnostics);
   const pendingFocusNodeId = useStudioStore((s) => s.pendingFocusNodeId);
+  const thumbnailsEnabled = useStudioStore((s) => s.thumbnailsEnabled);
+  const nodeThumbnails = useStudioStore((s) => s.nodeThumbnails);
 
   const selectNodes = useStudioStore((s) => s.selectNodes);
   const selectEdge = useStudioStore((s) => s.selectEdge);
   const moveNodes = useStudioStore((s) => s.moveNodes);
+  const moveGroup = useStudioStore((s) => s.moveGroup);
+  const updateGroup = useStudioStore((s) => s.updateGroup);
+  const deleteGroup = useStudioStore((s) => s.deleteGroup);
+  const createGroupFromSelection = useStudioStore((s) => s.createGroupFromSelection);
   const connectPorts = useStudioStore((s) => s.connectPorts);
   const deleteEdge = useStudioStore((s) => s.deleteEdge);
   const deleteSelected = useStudioStore((s) => s.deleteSelected);
@@ -94,11 +111,14 @@ export const CanvasEditor: React.FC = () => {
   const closePalette = useStudioStore((s) => s.closePalette);
   const setExportOpen = useStudioStore((s) => s.setExportOpen);
   const setShortcutsOpen = useStudioStore((s) => s.setShortcutsOpen);
+  const setGalleryOpen = useStudioStore((s) => s.setGalleryOpen);
+  const setNodeThumbnails = useStudioStore((s) => s.setNodeThumbnails);
   const clearPendingFocus = useStudioStore((s) => s.clearPendingFocus);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const portElementsRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const portOffsetsRef = useRef<Map<string, { dx: number; dy: number }>>(new Map());
+  const bakerRef = useRef<ThumbnailBaker | null>(null);
   const hasFittedOnceRef = useRef(false);
   const spaceDownRef = useRef(false);
   const spaceDraggedRef = useRef(false);
@@ -107,6 +127,9 @@ export const CanvasEditor: React.FC = () => {
   const [, setPortVersion] = useState(0);
   const [panState, setPanState] = useState<PanState | null>(null);
   const [dragNodes, setDragNodes] = useState<DragNodesState | null>(null);
+  const [dragGroup, setDragGroup] = useState<DragGroupState | null>(null);
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
+  const [editingGroupLabel, setEditingGroupLabel] = useState('');
   const [marquee, setMarquee] = useState<MarqueeState | null>(null);
   const [wireDrag, setWireDrag] = useState<WireDragState | null>(null);
   const [hoveredPort, setHoveredPort] = useState<HoveredPort | null>(null);
@@ -153,10 +176,59 @@ export const CanvasEditor: React.FC = () => {
     }
   }, []);
 
+  // Single shared ThumbnailBaker instance disposed on unmount
+  useEffect(() => {
+    try {
+      bakerRef.current = new ThumbnailBaker();
+    } catch {
+      bakerRef.current = null;
+    }
+    return () => {
+      bakerRef.current?.dispose();
+      bakerRef.current = null;
+    };
+  }, []);
+
+  // Only re-bake when graph topology or params change (never on panning/dragging)
+  const bakeSignature = useMemo(() => {
+    const nodeSig = graph.nodes
+      .map((n) => `${n.id}:${n.type}:${JSON.stringify(n.params)}`)
+      .join('|');
+    const edgeSig = graph.edges
+      .map((e) => `${e.source}.${e.sourcePort}->${e.target}.${e.targetPort}`)
+      .join('|');
+    return `${nodeSig}#${edgeSig}`;
+  }, [graph.nodes, graph.edges]);
+
+  useEffect(() => {
+    if (!thumbnailsEnabled) return;
+    const baker = bakerRef.current;
+    if (!baker) return;
+
+    const timer = window.setTimeout(() => {
+      const latest = useStudioStore.getState().graph;
+      const nodeIds = latest.nodes.map((n) => n.id);
+      if (nodeIds.length === 0) {
+        setNodeThumbnails({});
+        return;
+      }
+      try {
+        const baked = baker.bakeAll(latest, nodeIds);
+        setNodeThumbnails(baked);
+      } catch {
+        // Ignore transient baking issues if context is unavailable
+      }
+    }, 240);
+
+    return () => window.clearTimeout(timer);
+  }, [bakeSignature, thumbnailsEnabled, setNodeThumbnails]);
+
   // Measure port offsets relative to parent node card in unscaled world units
   const nodeLayoutSignature = useMemo(
-    () => graph.nodes.map((n) => `${n.id}:${n.type}`).join('|'),
-    [graph.nodes]
+    () =>
+      `${thumbnailsEnabled ? 't1' : 't0'}|` +
+      graph.nodes.map((n) => `${n.id}:${n.type}`).join('|'),
+    [graph.nodes, thumbnailsEnabled]
   );
 
   useLayoutEffect(() => {
@@ -312,9 +384,11 @@ export const CanvasEditor: React.FC = () => {
 
       if (key === 'escape') {
         setWireDrag(null);
+        setEditingGroupId(null);
         closePalette();
         setExportOpen(false);
         setShortcutsOpen(false);
+        setGalleryOpen(false);
         return;
       }
 
@@ -361,6 +435,18 @@ export const CanvasEditor: React.FC = () => {
         return;
       }
 
+      if (meta && key === 'g') {
+        e.preventDefault();
+        createGroupFromSelection();
+        return;
+      }
+
+      if (key === 'g' && !meta) {
+        e.preventDefault();
+        setGalleryOpen(true);
+        return;
+      }
+
       if (key === 'delete' || key === 'backspace') {
         e.preventDefault();
         deleteSelected();
@@ -400,6 +486,8 @@ export const CanvasEditor: React.FC = () => {
     closePalette,
     setExportOpen,
     setShortcutsOpen,
+    setGalleryOpen,
+    createGroupFromSelection,
   ]);
 
   // Canvas pointer interactions
@@ -451,6 +539,22 @@ export const CanvasEditor: React.FC = () => {
       return;
     }
 
+    if (dragGroup) {
+      const totalDx = Math.round((e.clientX - dragGroup.startClientX) / viewport.zoom);
+      const totalDy = Math.round((e.clientY - dragGroup.startClientY) / viewport.zoom);
+      const stepDx = totalDx - dragGroup.lastDx;
+      const stepDy = totalDy - dragGroup.lastDy;
+      if (stepDx !== 0 || stepDy !== 0) {
+        moveGroup(dragGroup.groupId, stepDx, stepDy, dragGroup.containedNodeIds, false);
+        setDragGroup((prev) =>
+          prev
+            ? { ...prev, lastDx: totalDx, lastDy: totalDy, moved: true }
+            : null
+        );
+      }
+      return;
+    }
+
     if (dragNodes) {
       const dx = (e.clientX - dragNodes.startClientX) / viewport.zoom;
       const dy = (e.clientY - dragNodes.startClientY) / viewport.zoom;
@@ -489,7 +593,7 @@ export const CanvasEditor: React.FC = () => {
   };
 
   const handleCanvasPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (wireDrag || dragNodes) {
+    if (wireDrag || dragNodes || dragGroup) {
       // Handled exclusively by the window pointerup listener to avoid double-commits.
       return;
     }
@@ -528,9 +632,9 @@ export const CanvasEditor: React.FC = () => {
     }
   };
 
-  // Pointer-up safety net anywhere on window when dragging a wire or nodes
+  // Pointer-up safety net anywhere on window when dragging a wire, nodes, or a group
   useEffect(() => {
-    if (!wireDrag && !dragNodes) return;
+    if (!wireDrag && !dragNodes && !dragGroup) return;
     const onWinUp = (e: PointerEvent) => {
       if (wireDrag) {
         if (hoveredPort) {
@@ -552,6 +656,12 @@ export const CanvasEditor: React.FC = () => {
         }
         setWireDrag(null);
       }
+      if (dragGroup) {
+        if (dragGroup.moved) {
+          moveGroup(dragGroup.groupId, 0, 0, dragGroup.containedNodeIds, true);
+        }
+        setDragGroup(null);
+      }
       if (dragNodes) {
         if (dragNodes.moved) {
           const dx = (e.clientX - dragNodes.startClientX) / viewport.zoom;
@@ -569,7 +679,50 @@ export const CanvasEditor: React.FC = () => {
     };
     window.addEventListener('pointerup', onWinUp);
     return () => window.removeEventListener('pointerup', onWinUp);
-  }, [wireDrag, dragNodes, hoveredPort, connectPorts, moveNodes, viewport.zoom]);
+  }, [wireDrag, dragNodes, dragGroup, hoveredPort, connectPorts, moveNodes, moveGroup, viewport.zoom]);
+
+  const handleGroupPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>, group: NodeGroup) => {
+      if (e.button !== 0 || spaceDownRef.current) return;
+      if (editingGroupId === group.id) return;
+      e.stopPropagation();
+
+      const containedNodeIds = graph.nodes
+        .filter((n) => {
+          const cx = n.position.x + NODE_CARD_WIDTH * 0.5;
+          const cy = n.position.y + (thumbnailsEnabled ? 110 : 84);
+          return (
+            cx >= group.x &&
+            cx <= group.x + group.width &&
+            cy >= group.y &&
+            cy <= group.y + group.height
+          );
+        })
+        .map((n) => n.id);
+
+      setDragGroup({
+        groupId: group.id,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        lastDx: 0,
+        lastDy: 0,
+        containedNodeIds,
+        moved: false,
+      });
+    },
+    [graph.nodes, editingGroupId, thumbnailsEnabled]
+  );
+
+  const commitGroupRename = useCallback(
+    (groupId: string) => {
+      const trimmed = editingGroupLabel.trim();
+      if (trimmed) {
+        updateGroup(groupId, { label: trimmed });
+      }
+      setEditingGroupId(null);
+    },
+    [editingGroupLabel, updateGroup]
+  );
 
   const handleNodePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>, nodeId: string) => {
@@ -737,6 +890,83 @@ export const CanvasEditor: React.FC = () => {
           transform: `translate3d(${viewport.x}px, ${viewport.y}px, 0) scale(${viewport.zoom})`,
         }}
       >
+        {/* Translucent NodeGroup frames rendered behind wires & nodes */}
+        {(graph.groups ?? []).map((group) => (
+          <div
+            key={group.id}
+            data-group-id={group.id}
+            style={{
+              transform: `translate3d(${group.x}px, ${group.y}px, 0)`,
+              width: `${group.width}px`,
+              height: `${group.height}px`,
+              borderColor: `${group.color}55`,
+              backgroundColor: `${group.color}12`,
+            }}
+            className="pointer-events-none absolute top-0 left-0 z-0 rounded-2xl border backdrop-blur-[1px]"
+          >
+            <div
+              onPointerDown={(e) => handleGroupPointerDown(e, group)}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                setEditingGroupId(group.id);
+                setEditingGroupLabel(group.label);
+              }}
+              style={{
+                backgroundColor: `${group.color}24`,
+                borderColor: `${group.color}38`,
+              }}
+              className="pointer-events-auto flex h-8 cursor-grab items-center justify-between gap-2 rounded-t-[15px] border-b px-3 select-none active:cursor-grabbing"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: group.color }}
+                />
+                {editingGroupId === group.id ? (
+                  <input
+                    type="text"
+                    autoFocus
+                    value={editingGroupLabel}
+                    onChange={(e) => setEditingGroupLabel(e.target.value)}
+                    onBlur={() => commitGroupRename(group.id)}
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (e.key === 'Enter') {
+                        commitGroupRename(group.id);
+                      } else if (e.key === 'Escape') {
+                        setEditingGroupId(null);
+                      }
+                    }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className="h-5 w-40 rounded border border-white/25 bg-black/50 px-1.5 text-[11px] font-semibold text-slate-100 outline-none"
+                  />
+                ) : (
+                  <span
+                    className="truncate text-[11px] font-semibold tracking-wide text-slate-100"
+                    title="Double-click to rename, drag to move group & nodes"
+                  >
+                    {group.label}
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  deleteGroup(group.id);
+                }}
+                title="Remove group frame (keeps nodes)"
+                aria-label="Remove group"
+                className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-slate-300 transition hover:bg-black/35 hover:text-white"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          </div>
+        ))}
+
         <ConnectionLayer
           edges={graph.edges}
           nodeMap={nodeMap}
@@ -754,6 +984,8 @@ export const CanvasEditor: React.FC = () => {
             selected={selectedSet.has(node.id)}
             diagnosticSeverity={nodeSeverityMap.get(node.id) ?? null}
             focusedPulse={pulseNodeId === node.id}
+            thumbnailsEnabled={thumbnailsEnabled}
+            thumbnailUrl={nodeThumbnails[node.id]}
             connectedInputPorts={connectedInputs.get(node.id) ?? EMPTY_PORT_SET}
             connectedOutputPorts={connectedOutputs.get(node.id) ?? EMPTY_PORT_SET}
             activeDragSide={wireDrag ? wireDrag.side : null}

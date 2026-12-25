@@ -574,6 +574,39 @@ export const InspectorPanel: React.FC = () => {
         );
       }
 
+      case 'code': {
+        const codeText = typeof value === 'string' ? value : param.defaultValue;
+        return (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-[11px] font-medium text-slate-300">
+                {param.label}
+              </label>
+              <span className="rounded border border-sky-400/30 bg-sky-500/12 px-1.5 py-px font-mono text-[9px] font-semibold text-sky-300">
+                Custom GLSL
+              </span>
+            </div>
+            <textarea
+              rows={7}
+              value={codeText}
+              placeholder={param.placeholder || 'vec3 result = vec3(uv, 0.5);'}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
+              onChange={(e) => updateNodeParam(nodeId, param.id, e.target.value)}
+              className="sl-selectable w-full resize-y rounded-lg border border-slate-400/20 bg-[#070a10] p-2.5 font-mono text-[11px] leading-relaxed text-sky-100 placeholder-slate-600 outline-none focus:border-sky-400/70"
+            />
+            <p className="font-mono text-[10px] leading-snug text-slate-500">
+              Available: <span className="text-violet-300">uv</span>,{' '}
+              <span className="text-violet-300">a</span>,{' '}
+              <span className="text-violet-300">b</span>,{' '}
+              <span className="text-violet-300">uTime</span>,{' '}
+              <span className="text-violet-300">uResolution</span>
+            </p>
+          </div>
+        );
+      }
+
       default:
         return null;
     }

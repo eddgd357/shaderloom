@@ -6,6 +6,7 @@ import type {
 } from '../core/types';
 import type { WebGL2Engine } from '../renderer/WebGL2Engine';
 import { generateStandaloneHtml } from './htmlExporter';
+import { recordCanvasVideo } from './videoExporter';
 import { createZip, type ZipEntry } from './zipWriter';
 
 const PBR_BAKE_CHANNELS: ReadonlyArray<Exclude<PbrChannel, 'final'>> = [
@@ -146,4 +147,16 @@ export function exportProjectJson(graph: ShaderGraph): void {
   const safeName = sanitizeFilename(graph.name);
   const json = JSON.stringify(graph, null, 2);
   downloadText(json, `${safeName}.shaderloom.json`, 'application/json;charset=utf-8');
+}
+
+export async function exportVideoRecording(
+  canvas: HTMLCanvasElement,
+  name: string,
+  durationSeconds: number,
+  onProgress?: (pct: number) => void
+): Promise<void> {
+  const safeName = sanitizeFilename(name);
+  const blob = await recordCanvasVideo(canvas, durationSeconds, onProgress);
+  const roundedSeconds = Math.max(1, Math.round(durationSeconds));
+  downloadBlob(blob, `${safeName}-${roundedSeconds}s.webm`);
 }

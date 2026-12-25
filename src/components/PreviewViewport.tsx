@@ -1,14 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Focus,
   Maximize,
   Minimize,
   Pause,
   Play,
   RotateCcw,
+  RotateCw,
+  Volume2,
 } from 'lucide-react';
-import type { PbrChannel } from '@/core/types';
+import type { EnvironmentPreset, PbrChannel, PreviewMode } from '@/core/types';
 import { WebGL2Engine } from '@/renderer/WebGL2Engine';
+import { AudioReactiveEngine } from '@/audio/AudioReactiveEngine';
 import { type AspectMode, useStudioStore } from '@/store/useStudioStore';
 
 const CHANNELS: Array<{ id: PbrChannel; label: string }> = [
@@ -25,8 +29,31 @@ const ASPECT_OPTIONS: Array<{ id: AspectMode; label: string }> = [
   { id: '16:9', label: '16:9' },
 ];
 
+const PREVIEW_MODES: Array<{ id: PreviewMode; label: string }> = [
+  { id: '2d', label: '2D' },
+  { id: 'sphere', label: 'Sphere' },
+  { id: 'cube', label: 'Cube' },
+  { id: 'torus', label: 'Torus' },
+  { id: 'plane', label: 'Plane' },
+];
+
+const ENV_PRESETS: Array<{ id: EnvironmentPreset; label: string }> = [
+  { id: 'studio', label: 'Studio' },
+  { id: 'sunset', label: 'Sunset' },
+  { id: 'cyber', label: 'Cyber' },
+  { id: 'obsidian', label: 'Obsidian' },
+];
+
+const AUDIO_MODES: Array<{ id: 'off' | 'synth' | 'mic'; label: string }> = [
+  { id: 'off', label: 'Off' },
+  { id: 'synth', label: 'Synth' },
+  { id: 'mic', label: 'Mic' },
+];
+
+const SPECTRUM_BAR_COUNT = 12;
+
 interface PreviewViewportProps {
-  onEngineReady: (engine: WebGL2Engine | null) => void;
+  onEngineReady: (engine: WebGL2Engine | null, canvas: HTMLCanvasElement | null) => void;
 }
 
 export const PreviewViewport: React.FC<PreviewViewportProps> = ({ onEngineReady }) => {
@@ -37,6 +64,11 @@ export const PreviewViewport: React.FC<PreviewViewportProps> = ({ onEngineReady 
   const telemetry = useStudioStore((s) => s.telemetry);
   const uploadedImages = useStudioStore((s) => s.uploadedImages);
   const contextLost = useStudioStore((s) => s.contextLost);
+  const previewMode = useStudioStore((s) => s.previewMode);
+  const environment = useStudioStore((s) => s.environment);
+  const autoRotate = useStudioStore((s) => s.autoRotate);
+  const displacementScale = useStudioStore((s) => s.displacementScale);
+  const audioMode = useStudioStore((s) => s.audioMode);
 
   const setActiveChannel = useStudioStore((s) => s.setActiveChannel);
   const setPlaying = useStudioStore((s) => s.setPlaying);
@@ -44,11 +76,25 @@ export const PreviewViewport: React.FC<PreviewViewportProps> = ({ onEngineReady 
   const setRuntimeDiagnostics = useStudioStore((s) => s.setRuntimeDiagnostics);
   const setTelemetry = useStudioStore((s) => s.setTelemetry);
   const setContextLost = useStudioStore((s) => s.setContextLost);
+  const setPreviewMode = useStudioStore((s) => s.setPreviewMode);
+  const setEnvironment = useStudioStore((s) => s.setEnvironment);
+  const setAutoRotate = useStudioStore((s) => s.setAutoRotate);
+  const setDisplacementScale = useStudioStore((s) => s.setDisplacementScale);
+  const setAudioMode = useStudioStore((s) => s.setAudioMode);
+  const setAudioBands = useStudioStore((s) => s.setAudioBands);
+  const addToast = useStudioStore((s) => s.addToast);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<WebGL2Engine | null>(null);
+  const audioEngineRef = useRef<AudioReactiveEngine | null>(null);
+  const spectrumBarRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const uploadedRef = useRef<Record<string, string>>({});
+  const orbitDragRef = useRef<{ active: boolean; lastX: number; lastY: number }>({
+    active: false,
+    lastX: 0,
+    lastY: 0,
+  });
 
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -64,20 +110,34 @@ export const PreviewViewport: React.FC<PreviewViewportProps> = ({ onEngineReady 
     });
 
     engineRef.current = engine;
-    onEngineReady(engine);
+    onEngineReady(engine, canvas);
 
     const state = useStudioStore.getState();
     engine.setCompileResult(state.compileResult);
     engine.setPlaying(state.isPlaying);
     engine.setChannel(state.activeChannel);
+    engine.setPreviewMode(state.previewMode);
+    engine.setEnvironment(state.environment);
+    engine.setAutoRotate(state.autoRotate);
+    engine.setDisplacementScale(state.displacementScale);
 
     return () => {
       engine.dispose();
       engineRef.current = null;
-      onEngineReady(null);
+      onEngineReady(null, null);
       uploadedRef.current = {};
     };
   }, [onEngineReady, setRuntimeDiagnostics, setTelemetry, setContextLost]);
+
+  // Initialize AudioReactiveEngine once on mount
+  useEffect(() => {
+    const audio = new AudioReactiveEngine();
+    audioEngineRef.current = audio;
+    return () => {
+      audio.dispose();
+      audioEngineRef.current = null;
+    };
+  }, []);
 
   // Push compile updates immediately
   useEffect(() => {
@@ -93,6 +153,117 @@ export const PreviewViewport: React.FC<PreviewViewportProps> = ({ onEngineReady 
   useEffect(() => {
     engineRef.current?.setChannel(activeChannel);
   }, [activeChannel]);
+
+  // Sync 3D preview controls
+  useEffect(() => {
+    engineRef.current?.setPreviewMode(previewMode);
+  }, [previewMode]);
+
+  useEffect(() => {
+    engineRef.current?.setEnvironment(environment);
+  }, [environment]);
+
+  useEffect(() => {
+    engineRef.current?.setAutoRotate(autoRotate);
+  }, [autoRotate]);
+
+  useEffect(() => {
+    engineRef.current?.setDisplacementScale(displacementScale);
+  }, [displacementScale]);
+
+  // Sync Audio mode & pump live bands into WebGL2Engine + 12-bar DOM meter
+  useEffect(() => {
+    const audio = audioEngineRef.current;
+    if (!audio) return;
+
+    let cancelled = false;
+    let rafId = 0;
+    let lastStoreSync = 0;
+
+    const zeroMeter = () => {
+      for (let i = 0; i < SPECTRUM_BAR_COUNT; i += 1) {
+        const el = spectrumBarRefs.current[i];
+        if (el) {
+          el.style.height = '18%';
+          el.style.opacity = '0.35';
+        }
+      }
+    };
+
+    const startPump = () => {
+      const tick = (now: number) => {
+        if (cancelled) return;
+        const bands = audio.getBands();
+        engineRef.current?.setAudioBands(bands);
+
+        const bins = bands.bins;
+        for (let i = 0; i < SPECTRUM_BAR_COUNT; i += 1) {
+          const el = spectrumBarRefs.current[i];
+          if (!el) continue;
+          const srcIdx =
+            bins.length > 0
+              ? Math.min(bins.length - 1, Math.floor((i / SPECTRUM_BAR_COUNT) * bins.length))
+              : -1;
+          const raw = srcIdx >= 0 ? bins[srcIdx] : 0;
+          const v = Math.max(0, Math.min(1, Number.isFinite(raw) ? raw : 0));
+          el.style.height = `${Math.round(16 + v * 84)}%`;
+          el.style.opacity = `${(0.45 + v * 0.55).toFixed(2)}`;
+        }
+
+        if (now - lastStoreSync >= 140) {
+          lastStoreSync = now;
+          setAudioBands(bands);
+        }
+
+        rafId = window.requestAnimationFrame(tick);
+      };
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    audio
+      .setMode(audioMode)
+      .then((result) => {
+        if (cancelled) return;
+        if (!result.ok) {
+          addToast(
+            result.error || 'Could not start audio input. Switched back to Off.',
+            'warning'
+          );
+          setAudioMode('off');
+          zeroMeter();
+          return;
+        }
+        if (audioMode === 'off') {
+          const idleBands = {
+            bass: 0,
+            mid: 0,
+            treble: 0,
+            level: 0,
+            bins: new Array<number>(SPECTRUM_BAR_COUNT).fill(0),
+          };
+          engineRef.current?.setAudioBands(idleBands);
+          setAudioBands(idleBands);
+          zeroMeter();
+        } else {
+          startPump();
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Could not start audio input. Switched back to Off.';
+        addToast(message, 'warning');
+        setAudioMode('off');
+        zeroMeter();
+      });
+
+    return () => {
+      cancelled = true;
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [audioMode, setAudioBands, setAudioMode, addToast]);
 
   // Forward uploaded images into engine textures
   useEffect(() => {
@@ -136,6 +307,44 @@ export const PreviewViewport: React.FC<PreviewViewportProps> = ({ onEngineReady 
     engineRef.current?.resetTime();
   };
 
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (previewMode === '2d' || e.button !== 0) return;
+    orbitDragRef.current = { active: true, lastX: e.clientX, lastY: e.clientY };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!orbitDragRef.current.active || previewMode === '2d') return;
+    const dx = e.clientX - orbitDragRef.current.lastX;
+    const dy = e.clientY - orbitDragRef.current.lastY;
+    orbitDragRef.current.lastX = e.clientX;
+    orbitDragRef.current.lastY = e.clientY;
+    engineRef.current?.orbitCamera(dx * 0.0085, dy * 0.0085);
+  };
+
+  const handleCanvasPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!orbitDragRef.current.active) return;
+    orbitDragRef.current.active = false;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore if capture already released
+    }
+  };
+
+  const handleCanvasWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    if (previewMode === '2d') return;
+    e.preventDefault();
+    engineRef.current?.zoomCamera(e.deltaY * 0.0022);
+  };
+
+  const handleSelectPreviewMode = (mode: PreviewMode) => {
+    setPreviewMode(mode);
+    if (mode !== '2d' && activeChannel !== 'final') {
+      setActiveChannel('final');
+    }
+  };
+
   const frameClass =
     aspectMode === '1:1'
       ? 'aspect-square h-full max-w-full'
@@ -148,7 +357,7 @@ export const PreviewViewport: React.FC<PreviewViewportProps> = ({ onEngineReady 
       ref={containerRef}
       className="flex h-full min-h-0 flex-col bg-[#080a0f]"
     >
-      {/* Preview Controls & PBR Channel Strip */}
+      {/* Preview Controls, PBR Channel Strip & 3D/Audio Strip */}
       <div className="shrink-0 border-b border-slate-400/12 bg-[#0d1119]">
         {/* Row 1: Label + Aspect + Playback */}
         <div className="flex h-8 items-center justify-between gap-2 px-2.5">
@@ -249,6 +458,83 @@ export const PreviewViewport: React.FC<PreviewViewportProps> = ({ onEngineReady 
             );
           })}
         </div>
+
+        {/* Row 3: Compact 3D Mesh & Audio Reactive Strip */}
+        <div className="flex h-8 items-center justify-between gap-2 overflow-x-auto border-t border-slate-400/10 bg-[#090d14] px-2">
+          {/* 2D / 3D Mesh Mode */}
+          <div className="flex shrink-0 items-center rounded-md border border-slate-400/15 bg-[#06090e] p-0.5">
+            {PREVIEW_MODES.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => handleSelectPreviewMode(m.id)}
+                title={
+                  m.id === '2d'
+                    ? '2D flat shader preview'
+                    : `Preview material on 3D ${m.label}`
+                }
+                className={`rounded px-1.5 py-0.5 text-[10px] font-medium transition ${
+                  previewMode === m.id
+                    ? 'bg-fuchsia-500/25 text-fuchsia-200 ring-1 ring-fuchsia-400/40'
+                    : 'text-slate-500 hover:text-slate-200'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Audio Reactive Pill + 12-Bar Live Spectrum Meter */}
+          <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex items-center gap-0.5 rounded-md border border-slate-400/15 bg-[#06090e] p-0.5">
+              <Volume2
+                className={`mx-0.5 h-3 w-3 shrink-0 ${
+                  audioMode === 'off' ? 'text-slate-600' : 'text-cyan-400'
+                }`}
+              />
+              {AUDIO_MODES.map((mode) => (
+                <button
+                  key={mode.id}
+                  type="button"
+                  onClick={() => setAudioMode(mode.id)}
+                  title={
+                    mode.id === 'off'
+                      ? 'Disable audio reactivity'
+                      : mode.id === 'synth'
+                        ? 'Built-in procedural beat synth'
+                        : 'Live microphone audio input'
+                  }
+                  className={`rounded px-1.5 py-0.5 text-[10px] font-medium transition ${
+                    audioMode === mode.id
+                      ? mode.id === 'off'
+                        ? 'bg-slate-400/20 text-slate-200'
+                        : 'bg-cyan-500/25 text-cyan-200 ring-1 ring-cyan-400/40'
+                      : 'text-slate-500 hover:text-slate-200'
+                  }`}
+                >
+                  {mode.label}
+                </button>
+              ))}
+            </div>
+
+            {/* 12-bar live mini spectrum meter */}
+            <div
+              className="flex h-5 w-[44px] shrink-0 items-end justify-between gap-[1px] rounded border border-slate-400/12 bg-[#06090e] px-1 py-0.5"
+              title="Live audio spectrum"
+            >
+              {Array.from({ length: SPECTRUM_BAR_COUNT }).map((_, i) => (
+                <span
+                  key={i}
+                  ref={(el) => {
+                    spectrumBarRefs.current[i] = el;
+                  }}
+                  style={{ height: '18%', opacity: 0.35 }}
+                  className="block w-[2px] rounded-t-[1px] bg-gradient-to-t from-cyan-500 via-sky-400 to-fuchsia-400 transition-[height] duration-75"
+                />
+              ))}
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Live WebGL2 Canvas Frame */}
@@ -258,8 +544,83 @@ export const PreviewViewport: React.FC<PreviewViewportProps> = ({ onEngineReady 
         >
           <canvas
             ref={canvasRef}
-            className="block h-full w-full"
+            onPointerDown={handleCanvasPointerDown}
+            onPointerMove={handleCanvasPointerMove}
+            onPointerUp={handleCanvasPointerUp}
+            onPointerCancel={handleCanvasPointerUp}
+            onWheel={handleCanvasWheel}
+            className={`block h-full w-full ${
+              previewMode !== '2d' ? 'cursor-grab active:cursor-grabbing' : ''
+            }`}
           />
+
+          {/* Floating 3D Material Controls Pill */}
+          {previewMode !== '2d' && (
+            <div className="pointer-events-auto absolute top-2 left-2 flex flex-wrap items-center gap-1.5 rounded-full border border-white/12 bg-black/60 px-2.5 py-1 backdrop-blur-md">
+              <select
+                value={environment}
+                onChange={(e) => setEnvironment(e.target.value as EnvironmentPreset)}
+                aria-label="3D environment lighting"
+                className="bg-transparent text-[10px] font-medium text-slate-200 outline-none"
+              >
+                {ENV_PRESETS.map((env) => (
+                  <option
+                    key={env.id}
+                    value={env.id}
+                    className="bg-[#0e121a] text-slate-100"
+                  >
+                    {env.label}
+                  </option>
+                ))}
+              </select>
+
+              <span className="h-3 w-px bg-white/15" />
+
+              <button
+                type="button"
+                onClick={() => setAutoRotate(!autoRotate)}
+                title={autoRotate ? 'Pause 3D auto-rotate' : 'Enable 3D auto-rotate'}
+                aria-label="Toggle auto-rotate"
+                className={`flex h-5 w-5 items-center justify-center rounded-full transition ${
+                  autoRotate
+                    ? 'bg-fuchsia-500/30 text-fuchsia-200'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <RotateCw className="h-3 w-3" />
+              </button>
+
+              <span className="h-3 w-px bg-white/15" />
+
+              <label
+                className="flex items-center gap-1.5 text-[10px] text-slate-300"
+                title={`Height displacement: ${displacementScale.toFixed(3)}`}
+              >
+                <span className="text-slate-400">Disp</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={0.25}
+                  step={0.005}
+                  value={displacementScale}
+                  onChange={(e) => setDisplacementScale(Number(e.target.value))}
+                  className="sl-slider h-1 w-14 cursor-pointer"
+                />
+              </label>
+
+              <span className="h-3 w-px bg-white/15" />
+
+              <button
+                type="button"
+                onClick={() => engineRef.current?.resetCamera()}
+                title="Reset 3D camera view"
+                aria-label="Reset camera"
+                className="flex h-5 w-5 items-center justify-center rounded-full text-slate-300 transition hover:bg-white/10 hover:text-white"
+              >
+                <Focus className="h-3 w-3" />
+              </button>
+            </div>
+          )}
 
           {/* Context lost overlay */}
           {contextLost && (

@@ -64,6 +64,7 @@ function uniformTypeForParam(spec: ParamSpec): UniformGlslType | null {
       return 'sampler2D';
     case 'select':
     case 'colorRamp':
+    case 'code':
       return null;
   }
 }
@@ -98,6 +99,8 @@ function normalizeUniformValue(spec: ParamSpec, raw: unknown): unknown {
     }
     case 'image':
       return typeof raw === 'string' ? raw : '';
+    case 'code':
+      return typeof raw === 'string' ? raw : spec.defaultValue;
     case 'select':
     case 'colorRamp':
       return raw;
@@ -152,6 +155,7 @@ interface PassBuilderState {
   inputPasses: Record<string, number>;
   inlineCache: Map<string, Record<string, string>>;
   passSamplerVars: Map<number, string>;
+  usesAudio: boolean;
 }
 
 function createPassBuilderState(): PassBuilderState {
@@ -162,6 +166,7 @@ function createPassBuilderState(): PassBuilderState {
     inputPasses: {},
     inlineCache: new Map<string, Record<string, string>>(),
     passSamplerVars: new Map<number, string>(),
+    usesAudio: false,
   };
 }
 
@@ -190,6 +195,12 @@ function assembleWebGl2Fragment(
   pushLine('uniform float uTime;');
   pushLine('uniform vec2 uResolution;');
   pushLine('uniform vec2 uMouse;');
+  if (state.usesAudio) {
+    pushLine('uniform float uAudioBass;');
+    pushLine('uniform float uAudioMid;');
+    pushLine('uniform float uAudioTreble;');
+    pushLine('uniform float uAudioLevel;');
+  }
 
   const passUniformNames = Object.keys(state.inputPasses).sort();
   for (const passUniform of passUniformNames) {
@@ -299,6 +310,12 @@ function assembleShadertoyFragment(
   pushLine('');
   pushLine('void mainImage(out vec4 fragColor, in vec2 fragCoord) {');
   pushLine('  vec2 vUv = fragCoord / max(iResolution.xy, vec2(1.0));');
+  if (state.usesAudio) {
+    pushLine('  float uAudioBass = 0.5 + 0.5 * sin(iTime * 3.14159);');
+    pushLine('  float uAudioMid = 0.5 + 0.5 * sin(iTime * 5.23599 + 1.1);');
+    pushLine('  float uAudioTreble = 0.5 + 0.5 * sin(iTime * 8.37758 + 2.4);');
+    pushLine('  float uAudioLevel = uAudioBass * 0.5 + uAudioMid * 0.32 + uAudioTreble * 0.18;');
+  }
   for (const stmt of state.statements) {
     for (const sLine of stmt.code.split('\n')) {
       pushLine(`  ${applyChannelSub(sLine)}`, stmt.nodeId);
@@ -324,6 +341,14 @@ interface InternalPassRecord {
 export function compileGraph(
   graph: ShaderGraph,
   target: CompileTarget = 'webgl2'
+): CompileResult {
+  return compileGraphInternal(graph, target, false);
+}
+
+function compileGraphInternal(
+  graph: ShaderGraph,
+  target: CompileTarget,
+  previewVec2AsRgb: boolean
 ): CompileResult {
   const diagnostics = validateGraph(graph);
   const hasErrors = diagnostics.some((d) => d.severity === 'error');
@@ -512,6 +537,9 @@ export function compileGraph(
         }
         const samplerName = `u_pass_${upstreamIndex}`;
         state.inputPasses[samplerName] = upstreamIndex;
+        if (internalPasses[upstreamIndex]?.state.usesAudio) {
+          state.usesAudio = true;
+        }
         boundSamplers.set(inputId, samplerName);
         return samplerName;
       };
@@ -536,6 +564,9 @@ export function compileGraph(
         varName: getVarNameFn(node),
         getPassSampler,
         target,
+        markUsesAudio: () => {
+          state.usesAudio = true;
+        },
       };
 
       const passRes = def.emitPassShader(ctx);
@@ -628,6 +659,9 @@ export function compileGraph(
       );
       const samplerName = `u_pass_${upstreamIdx}`;
       state.inputPasses[samplerName] = upstreamIdx;
+      if (internalPasses[upstreamIdx]?.state.usesAudio) {
+        state.usesAudio = true;
+      }
       let sampleVar = state.passSamplerVars.get(upstreamIdx);
       if (!sampleVar) {
         sampleVar = `sl_ps_${upstreamIdx}`;
@@ -686,6 +720,9 @@ export function compileGraph(
       varName: getVarNameFn(node),
       getPassSampler: () => '',
       target,
+      markUsesAudio: () => {
+        state.usesAudio = true;
+      },
     };
 
     const emitted = def.emitCode(ctx);
@@ -723,7 +760,11 @@ export function compileGraph(
     const srcPort = srcDef?.outputs.find((p) => p.id === colorEdge.sourcePort);
     const srcOutputs = evalNodeInline(colorEdge.source, finalState, 'clamp');
     const raw = srcOutputs[colorEdge.sourcePort] ?? 'vec3(0.0)';
-    baseColorExpr = srcPort ? coerceGlsl(raw, srcPort.type, 'vec3') : raw;
+    if (previewVec2AsRgb && srcPort?.type === 'vec2') {
+      baseColorExpr = `vec3((${raw}).x, (${raw}).y, 0.5)`;
+    } else {
+      baseColorExpr = srcPort ? coerceGlsl(raw, srcPort.type, 'vec3') : raw;
+    }
   }
 
   const outParams = makeEffectiveParams(mainOutputNode);
@@ -798,6 +839,7 @@ export function compileGraph(
 
   let totalUniforms = 0;
   for (const rec of internalPasses) {
+    rec.spec.usesAudio = rec.state.usesAudio;
     const assembled =
       target === 'shadertoy'
         ? assembleShadertoyFragment(
@@ -850,4 +892,204 @@ export function compileGraph(
     },
     pbrOutputs,
   };
+}
+
+const PREVIEW_PORT_PRIORITY: PortType[] = ['vec3', 'vec4', 'float', 'vec2'];
+
+/**
+ * Compiles a lightweight standalone 2D preview shader rooted at `targetNodeId`
+ * so thumbnails can be baked for any individual node on the canvas.
+ */
+export function compileNodePreview(
+  graph: ShaderGraph,
+  targetNodeId: string
+): CompileResult {
+  const emptyStats = {
+    totalNodes: graph.nodes.length,
+    activeNodes: 0,
+    passCount: 0,
+    uniformCount: 0,
+  };
+
+  const targetNode = graph.nodes.find((n) => n.id === targetNodeId);
+  if (!targetNode) {
+    return {
+      ok: false,
+      target: 'webgl2',
+      passes: [],
+      combinedSource: '',
+      diagnostics: [
+        {
+          severity: 'error',
+          message: `Node "${targetNodeId}" not found for preview compilation.`,
+          nodeId: targetNodeId,
+        },
+      ],
+      stats: emptyStats,
+      pbrOutputs: {},
+    };
+  }
+
+  const def = getNodeDefinition(targetNode.type);
+  if (!def) {
+    return {
+      ok: false,
+      target: 'webgl2',
+      passes: [],
+      combinedSource: '',
+      diagnostics: [
+        {
+          severity: 'error',
+          message: `Unknown node type "${targetNode.type}".`,
+          nodeId: targetNodeId,
+        },
+      ],
+      stats: emptyStats,
+      pbrOutputs: {},
+    };
+  }
+
+  const incoming = new Map<string, GraphEdge[]>();
+  for (const edge of graph.edges) {
+    const list = incoming.get(edge.target);
+    if (list) {
+      list.push(edge);
+    } else {
+      incoming.set(edge.target, [edge]);
+    }
+  }
+
+  // Keep only the upstream subgraph feeding targetNodeId so unrelated broken nodes never block previews.
+  const keepIds = new Set<string>();
+  const collectUpstream = (nodeId: string): void => {
+    if (keepIds.has(nodeId)) return;
+    keepIds.add(nodeId);
+    const inEdges = incoming.get(nodeId);
+    if (!inEdges) return;
+    for (const edge of inEdges) {
+      collectUpstream(edge.source);
+    }
+  };
+  collectUpstream(targetNodeId);
+
+  if (targetNode.type === 'mainOutput') {
+    const nodes = graph.nodes
+      .filter((n) => keepIds.has(n.id))
+      .map((n) =>
+        n.id === targetNodeId
+          ? {
+              ...n,
+              params: {
+                ...n.params,
+                toneMap: 'aces',
+                exposure: 1.0,
+                gamma: 1.0,
+              },
+            }
+          : n
+      );
+    const hasColorEdge = graph.edges.some(
+      (e) => e.target === targetNodeId && e.targetPort === 'color'
+    );
+    const edges = graph.edges.filter(
+      (e) =>
+        keepIds.has(e.source) &&
+        keepIds.has(e.target) &&
+        !(
+          hasColorEdge &&
+          e.target === targetNodeId &&
+          PBR_CHANNELS.includes(e.targetPort as Exclude<PbrChannel, 'final'>)
+        )
+    );
+    const previewGraph: ShaderGraph = {
+      version: graph.version,
+      id: `${graph.id}_preview_${sanitizeGlslIdent(targetNodeId)}`,
+      name: `${graph.name} Preview`,
+      nodes,
+      edges,
+    };
+    return compileGraphInternal(previewGraph, 'webgl2', false);
+  }
+
+  let primaryPort = undefined;
+  for (const portType of PREVIEW_PORT_PRIORITY) {
+    const found = def.outputs.find((p) => p.type === portType);
+    if (found) {
+      primaryPort = found;
+      break;
+    }
+  }
+
+  if (!primaryPort) {
+    return {
+      ok: false,
+      target: 'webgl2',
+      passes: [],
+      combinedSource: '',
+      diagnostics: [
+        {
+          severity: 'warning',
+          message: `Preview unavailable for node "${targetNodeId}" (${targetNode.type}): no visual output port.`,
+          nodeId: targetNodeId,
+        },
+      ],
+      stats: emptyStats,
+      pbrOutputs: {},
+    };
+  }
+
+  // Pick a virtual mainOutput node ID guaranteed not to collide with any existing node.
+  let virtualOutId = '__sl_preview_out__';
+  const existingIds = new Set(graph.nodes.map((n) => n.id));
+  while (existingIds.has(virtualOutId)) {
+    virtualOutId = `_${virtualOutId}`;
+  }
+
+  const upstreamNodes = graph.nodes.filter(
+    (n) => keepIds.has(n.id) && n.type !== 'mainOutput'
+  );
+  const upstreamNodeIdSet = new Set(upstreamNodes.map((n) => n.id));
+  const upstreamEdges = graph.edges.filter(
+    (e) => upstreamNodeIdSet.has(e.source) && upstreamNodeIdSet.has(e.target)
+  );
+
+  let virtualEdgeId = '__sl_preview_edge__';
+  const existingEdgeIds = new Set(graph.edges.map((e) => e.id));
+  while (existingEdgeIds.has(virtualEdgeId)) {
+    virtualEdgeId = `_${virtualEdgeId}`;
+  }
+
+  const virtualOutNode: GraphNode = {
+    id: virtualOutId,
+    type: 'mainOutput',
+    position: { x: targetNode.position.x + 260, y: targetNode.position.y },
+    params: {
+      toneMap: 'aces',
+      exposure: 1.0,
+      gamma: 1.0,
+    },
+  };
+
+  const previewGraph: ShaderGraph = {
+    version: graph.version,
+    id: `${graph.id}_preview_${sanitizeGlslIdent(targetNodeId)}`,
+    name: `${graph.name} Preview`,
+    nodes: [...upstreamNodes, virtualOutNode],
+    edges: [
+      ...upstreamEdges,
+      {
+        id: virtualEdgeId,
+        source: targetNodeId,
+        sourcePort: primaryPort.id,
+        target: virtualOutId,
+        targetPort: 'color',
+      },
+    ],
+  };
+
+  return compileGraphInternal(
+    previewGraph,
+    'webgl2',
+    primaryPort.type === 'vec2'
+  );
 }

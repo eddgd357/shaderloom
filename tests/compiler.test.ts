@@ -515,4 +515,95 @@ describe('GLSL ES 3.00 invariants, multi-pass FBOs, PBR outputs, and Shadertoy e
     expect(hasBalancedDelimiters(mouseRes.combinedSource, '{', '}')).toBe(true);
     expect(hasBalancedDelimiters(mouseRes.combinedSource, '(', ')')).toBe(true);
   });
+
+  it('injects audio uniforms in webgl2 vs animated fallback in shadertoy and leaves non-audio graphs clean', () => {
+    const plainGraph = makeGraph(
+      [
+        createDefaultNode('constColor', { x: 0, y: 0 }, 'col'),
+        createDefaultNode('mainOutput', { x: 260, y: 0 }, 'out'),
+      ],
+      [{ id: 'e1', source: 'col', sourcePort: 'color', target: 'out', targetPort: 'color' }]
+    );
+    const plainGl = compileGraph(plainGraph, 'webgl2');
+    expect(plainGl.ok).toBe(true);
+    expect(plainGl.passes[0].usesAudio).toBe(false);
+    expect(plainGl.passes[0].fragmentSource).not.toContain('uAudioBass');
+
+    const plainToy = compileGraph(plainGraph, 'shadertoy');
+    expect(plainToy.ok).toBe(true);
+    expect(plainToy.passes[0].usesAudio).toBe(false);
+    expect(plainToy.combinedSource).not.toContain('uAudioBass');
+
+    const audioGraph = makeGraph(
+      [
+        createDefaultNode('audioSpectrum', { x: 0, y: 0 }, 'spec'),
+        createDefaultNode('mainOutput', { x: 260, y: 0 }, 'out'),
+      ],
+      [{ id: 'e1', source: 'spec', sourcePort: 'bass', target: 'out', targetPort: 'color' }]
+    );
+    const audioGl = compileGraph(audioGraph, 'webgl2');
+    expect(audioGl.ok).toBe(true);
+    expect(audioGl.passes[0].usesAudio).toBe(true);
+    const glSrc = audioGl.passes[0].fragmentSource;
+    expect(glSrc).toContain('uniform float uAudioBass;');
+    expect(glSrc).toContain('uniform float uAudioMid;');
+    expect(glSrc).toContain('uniform float uAudioTreble;');
+    expect(glSrc).toContain('uniform float uAudioLevel;');
+
+    const audioToy = compileGraph(audioGraph, 'shadertoy');
+    expect(audioToy.ok).toBe(true);
+    expect(audioToy.passes[0].usesAudio).toBe(true);
+    const toySrc = audioToy.combinedSource;
+    expect(toySrc).not.toContain('uniform float uAudioBass;');
+    expect(toySrc).toContain('float uAudioBass = 0.5 + 0.5 * sin(iTime');
+    expect(toySrc).toContain('float uAudioMid = 0.5 + 0.5 * sin(iTime');
+    expect(toySrc).toContain('float uAudioTreble = 0.5 + 0.5 * sin(iTime');
+    expect(toySrc).toContain('float uAudioLevel = uAudioBass *');
+  });
+
+  it('propagates usesAudio upstream across multi-pass nodes without polluting unrelated branches', () => {
+    const graph = makeGraph(
+      [
+        createDefaultNode('audioWave', { x: 0, y: 0 }, 'wave'),
+        createDefaultNode('bloomGlow', { x: 260, y: 0 }, 'bloom'),
+        createDefaultNode('chromaticAberration', { x: 520, y: 0 }, 'ca'),
+        createDefaultNode('crtEffect', { x: 780, y: 0 }, 'crt'),
+        createDefaultNode('fbmNoise', { x: 0, y: 240 }, 'height'),
+        createDefaultNode('heightToNormal', { x: 260, y: 240 }, 'norm'),
+        createDefaultNode('mainOutput', { x: 1040, y: 0 }, 'out'),
+      ],
+      [
+        { id: 'e1', source: 'wave', sourcePort: 'color', target: 'bloom', targetPort: 'color' },
+        { id: 'e2', source: 'bloom', sourcePort: 'color', target: 'ca', targetPort: 'color' },
+        { id: 'e3', source: 'ca', sourcePort: 'color', target: 'crt', targetPort: 'color' },
+        { id: 'e4', source: 'crt', sourcePort: 'color', target: 'out', targetPort: 'color' },
+        { id: 'e5', source: 'height', sourcePort: 'value', target: 'norm', targetPort: 'height' },
+        { id: 'e6', source: 'norm', sourcePort: 'normal', target: 'out', targetPort: 'normal' },
+      ]
+    );
+
+    const glRes = compileGraph(graph, 'webgl2');
+    expect(glRes.ok).toBe(true);
+    const byNode = new Map(glRes.passes.map((p) => [p.nodeId, p]));
+
+    for (const id of ['wave', 'bloom', 'ca', 'crt', 'out']) {
+      const pass = byNode.get(id);
+      expect(pass, `pass for ${id}`).toBeDefined();
+      expect(pass!.usesAudio, `usesAudio on ${id}`).toBe(true);
+      expect(pass!.fragmentSource).toContain('uniform float uAudioBass;');
+    }
+
+    const normPass = byNode.get('norm');
+    expect(normPass).toBeDefined();
+    expect(normPass!.usesAudio).toBe(false);
+    expect(normPass!.fragmentSource).not.toContain('uAudioBass');
+
+    const toyRes = compileGraph(graph, 'shadertoy');
+    expect(toyRes.ok).toBe(true);
+    const toyByNode = new Map(toyRes.passes.map((p) => [p.nodeId, p]));
+    for (const id of ['wave', 'bloom', 'ca', 'crt', 'out']) {
+      expect(toyByNode.get(id)?.usesAudio, `shadertoy usesAudio on ${id}`).toBe(true);
+      expect(toyByNode.get(id)?.fragmentSource).toContain('float uAudioBass =');
+    }
+  });
 });

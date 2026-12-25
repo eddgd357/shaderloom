@@ -1,6 +1,6 @@
 # Node Reference
 
-ShaderLoom ships **48 procedural nodes** organized across **7 categories** defined in `src/core/types.ts` (`CATEGORY_META`) and registered in `src/core/nodes/registry.ts`.
+ShaderLoom v2.0 ships **57 procedural nodes** organized across **9 categories** defined in `src/core/types.ts` (`CATEGORY_META`) and registered in `src/core/nodes/registry.ts`.
 
 - **Port Types**:
   - `float` (cyan `#38bdf8`) — single scalar value
@@ -68,9 +68,25 @@ Deterministic procedural noise fields, cellular structures, domain warping, maso
 
 ---
 
-## 4. Math & Vectors (`math`) — 8 Nodes
+## 4. 3D Raymarching (`raymarch`) — 5 Nodes
 
-Scalar arithmetic with safe division/root/power guards, shaping curves, trigonometry, and vector packing/unpacking.
+Self-contained 3D sphere-traced scenes rendered inside a single inline fragment node with procedural lighting, depth/occlusion signals, and camera controls.
+
+| Type ID | Label | Inputs | Outputs | Description & Key Controls | Pass |
+| --- | --- | --- | --- | --- | --- |
+| `raymarchSphere` | Raymarch Sphere | `uv` (`vec2`), `time` (`float`) | `color` (`vec3`), `depth` (`float`) / mask* | Raymarched shaded 3D sphere with camera orbit, lighting, metallic/rim sheen, and procedural surface detail | Inline |
+| `raymarchTorusKnot` | Raymarch Torus Knot | `uv` (`vec2`), `time` (`float`) | `color` (`vec3`), `depth` (`float`) / mask* | Twisted volumetric 3D torus knot primitive with smooth specular shading and continuous animation speed controls | Inline |
+| `raymarchFractal` | Raymarch Fractal | `uv` (`vec2`), `time` (`float`) | `color` (`vec3`), `depth` (`float`) / mask* | Recursive Menger-style 3D fractal tunnel/sculpture with iteration depth, glow/fog tuning, and orbit speed | Inline |
+| `raymarchTerrain` | Raymarch Terrain | `uv` (`vec2`), `time` (`float`) | `color` (`vec3`), `depth` (`float`) / mask* | Procedural 3D canyon/terrain heightfield with atmospheric haze, rock banding, camera drift, and sun direction controls | Inline |
+| `raymarchMetaballs` | Raymarch Metaballs | `uv` (`vec2`), `time` (`float`) | `color` (`vec3`), `depth` (`float`) / mask* | Smoothly blended orbiting 3D metaballs ideal for liquid chrome, organic blobs, and specular studio reflections | Inline |
+
+*\*Run `pnpm cli -- list-nodes --category raymarch --json` to inspect exact port IDs and default parameter ranges straight from the compiled registry.*
+
+---
+
+## 5. Math & Vectors (`math`) — 9 Nodes
+
+Scalar arithmetic with safe division/root/power guards, shaping curves, trigonometry, vector packing/unpacking, and inline custom GLSL scripting.
 
 | Type ID | Label | Inputs | Outputs | Key Parameters | Pass |
 | --- | --- | --- | --- | --- | --- |
@@ -82,10 +98,13 @@ Scalar arithmetic with safe division/root/power guards, shaping curves, trigonom
 | `vecCombine` | Vector Combine | `x` (`float`), `y` (`float`), `z` (`float`) | `vec2` (`vec2`), `vec3` (`vec3`) | — | Inline |
 | `vecSplit` | Vector Split | `v` (`vec3`) | `x` (`float`), `y` (`float`), `z` (`float`) | — | Inline |
 | `clampNode` | Clamp | `x` (`float`) | `value` (`float`) | `min` (`0.0`), `max` (`1.0`) | Inline |
+| `customGlsl` | Custom GLSL | `uv` (`vec2`), `a` (`float`), `b` (`float`), `color` (`vec3`) | `color` (`vec3`), `value` (`float`) | `code` (`CodeParamSpec` inline GLSL snippet compiled directly into the active pass with full `lineToNode` diagnostics) | Inline |
+
+> **Custom GLSL Notes**: Code authored in `customGlsl` embeds directly into the pass fragment shader and preserves 1-indexed line mapping back to the `customGlsl` node ID when WebGL2 reports syntax or type errors.
 
 ---
 
-## 5. Color & Blending (`color`) — 5 Nodes
+## 6. Color & Blending (`color`) — 5 Nodes
 
 Multi-stop gradients, cosine spectral palettes, HSV grading, layer blending, and posterization.
 
@@ -99,7 +118,21 @@ Multi-stop gradients, cosine spectral palettes, HSV grading, layer blending, and
 
 ---
 
-## 6. Effects & PBR (`effects`) — 9 Nodes
+## 7. Audio Reactive (`audio`) — 3 Nodes
+
+Real-time WebAudio signals powered by `AudioReactiveEngine` (live microphone FFT or built-in procedural synth/DSP fallback). Any active pass using these nodes marks `RenderPassSpec.usesAudio = true` so audio uniforms bind automatically.
+
+| Type ID | Label | Description & Behavior | Pass |
+| --- | --- | --- | --- |
+| `audioSpectrum` | Audio Spectrum | Renders or samples the live 64-bin FFT frequency spectrum (`uAudioSpectrum`), exposing colorized equalizer visuals and band magnitude outputs | Inline |
+| `audioPulse` | Audio Pulse | Extracts smoothed `bass`, `mid`, `treble`, and overall energy `level` envelopes (`uAudioBass`, `uAudioMid`, `uAudioTreble`, `uAudioLevel`) to pulse geometry, color, glow, or distortion | Inline |
+| `audioWave` | Audio Wave | Generates a reactive waveform/oscilloscope visual driven by live spectrum bins and energy envelopes with customizable thickness, color, and glow | Inline |
+
+> **Tip**: Run `pnpm cli -- list-nodes --category audio --json` to inspect exact input/output port IDs and parameter defaults from the live registry.
+
+---
+
+## 8. Effects & PBR (`effects`) — 9 Nodes
 
 Multi-pass spatial filters, Sobel tangent-space normal extraction, GGX PBR shading, retro displays, and stylized overlays.
 
@@ -117,15 +150,15 @@ Multi-pass spatial filters, Sobel tangent-space normal extraction, GGX PBR shadi
 
 ---
 
-## 7. Output (`output`) — 1 Node
+## 9. Output (`output`) — 1 Node
 
-Terminal sink node anchoring dead-node elimination, tone mapping, viewport channel switching, and PBR texture baking.
+Terminal sink node anchoring dead-node elimination, tone mapping, viewport channel switching, 3D PBR material binding, and PBR texture baking.
 
 | Type ID | Label | Inputs | Outputs | Key Parameters | Pass |
 | --- | --- | --- | --- | --- | --- |
 | `mainOutput` | Shader Output | `color` (`vec3`), `albedo` (`vec3`), `normal` (`vec3`), `roughness` (`float`), `height` (`float`) | — | `toneMap` (`none` / `aces` / `reinhard`), `exposure` (`1.0`), `gamma` (`1.0`) | Final Pass + Optional PBR Auxiliary Passes |
 
 - **Behavior**:
-  - `color` drives the default rendered viewport frame, PNG snapshots, standalone HTML export, and Shadertoy/WebGL2 code output.
-  - Connecting `albedo`, `normal`, `roughness`, or `height` automatically schedules auxiliary render passes in `CompileResult.pbrOutputs`, enabling live channel inspection and 4-map PBR ZIP baking.
+  - `color` drives the default 2D viewport frame, PNG snapshots, WebM video captures, standalone HTML export, and Shadertoy/WebGL2 code output.
+  - Connecting `albedo`, `normal`, `roughness`, or `height` automatically schedules auxiliary render passes in `CompileResult.pbrOutputs`, enabling live 2D channel inspection, interactive 3D PBR mesh shading with displacement, and 4-map PBR ZIP baking.
   - Unconnected optional PBR inputs remain excluded from compilation and dead-node elimination.

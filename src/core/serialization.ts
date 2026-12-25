@@ -1,4 +1,4 @@
-import type { GraphEdge, GraphNode, ShaderGraph } from './types';
+import type { GraphEdge, GraphNode, NodeGroup, ShaderGraph } from './types';
 
 const BASE64_ALPHABET =
   'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -178,6 +178,40 @@ function parseEdge(raw: unknown): GraphEdge | null {
   };
 }
 
+function parseGroup(raw: unknown): NodeGroup | null {
+  if (!isRecord(raw)) return null;
+  if (
+    typeof raw.id !== 'string' ||
+    typeof raw.label !== 'string' ||
+    typeof raw.color !== 'string'
+  ) {
+    return null;
+  }
+  if (
+    typeof raw.x !== 'number' ||
+    typeof raw.y !== 'number' ||
+    typeof raw.width !== 'number' ||
+    typeof raw.height !== 'number' ||
+    !Number.isFinite(raw.x) ||
+    !Number.isFinite(raw.y) ||
+    !Number.isFinite(raw.width) ||
+    !Number.isFinite(raw.height) ||
+    raw.width < 0 ||
+    raw.height < 0
+  ) {
+    return null;
+  }
+  return {
+    id: raw.id,
+    label: raw.label,
+    color: raw.color,
+    x: raw.x,
+    y: raw.y,
+    width: raw.width,
+    height: raw.height,
+  };
+}
+
 export function serializeGraph(graph: ShaderGraph): string {
   return JSON.stringify(graph, null, 2);
 }
@@ -187,7 +221,7 @@ export function deserializeGraph(raw: string): ShaderGraph {
   if (!isRecord(parsed)) {
     throw new Error('Shader graph payload must be an object.');
   }
-  if (parsed.version !== 1) {
+  if (parsed.version !== 1 && parsed.version !== 2) {
     throw new Error(`Unsupported shader graph version: ${String(parsed.version)}`);
   }
   if (typeof parsed.id !== 'string' || typeof parsed.name !== 'string') {
@@ -215,8 +249,23 @@ export function deserializeGraph(raw: string): ShaderGraph {
     edges.push(edge);
   }
 
+  let groups: NodeGroup[] | undefined;
+  if (parsed.groups !== undefined) {
+    if (!Array.isArray(parsed.groups)) {
+      throw new Error('Shader graph groups field must be an array.');
+    }
+    groups = [];
+    for (let i = 0; i < parsed.groups.length; i++) {
+      const group = parseGroup(parsed.groups[i]);
+      if (!group) {
+        throw new Error(`Invalid group entry at index ${i}.`);
+      }
+      groups.push(group);
+    }
+  }
+
   const graph: ShaderGraph = {
-    version: 1,
+    version: parsed.version,
     id: parsed.id,
     name: parsed.name,
     nodes,
@@ -224,6 +273,9 @@ export function deserializeGraph(raw: string): ShaderGraph {
   };
   if (typeof parsed.description === 'string') {
     graph.description = parsed.description;
+  }
+  if (groups !== undefined) {
+    graph.groups = groups;
   }
   return graph;
 }
